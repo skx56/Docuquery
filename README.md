@@ -62,8 +62,9 @@ flowchart TD
 
 ## Repository Structure
 
-- `app.py` - Streamlit application entry point.
-- `extractor.py` - Document extraction utilities.
+- `web/` - Browser app. This is the version that can be opened from a shared link.
+- `app.py` - Local Streamlit application.
+- `extractor.py` - Document extraction utilities for the Streamlit app.
 - `download_models.py` - Model asset setup helper.
 - `requirements.txt` - Python dependencies.
 - `image.png` - Project visual asset.
@@ -71,13 +72,22 @@ flowchart TD
 
 ## Getting Started
 
+The shareable app lives in `web/`. It reads the PDF in the visitor's browser: text and scanned pages stay on that machine, and answers are pulled from the indexed passages.
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open the local address Vite prints. The first visit downloads two small models (search and extractive question answering). Choose "Try the sample invoice", then ask for the invoice number.
+
+The original Streamlit app is still here for a local run with the larger T5 model. It needs Tesseract and Poppler as well as the Python packages.
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-```bash
 streamlit run app.py
 ```
 
