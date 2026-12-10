@@ -41,6 +41,14 @@ export async function buildIndex(text) {
 }
 
 export async function ask(question, index) {
+  const kind = questionKind(question);
+  if (kind === "overview") return askOverview(question, index);
+  if (kind === "email" || kind === "phone") return askFact(question, index, kind);
+  if (kind === "education") {
+    const educated = await askMatchingLines(question, index, /educat|b\.?\s?tech|m\.?\s?tech|degree|institute|university|college|school|cgpa|gpa/i);
+    if (educated) return educated;
+  }
+
   const queryTensor = await embedder(question, { pooling: "mean", normalize: true });
   const query = queryTensor.tolist()[0];
   const ranked = index
@@ -56,32 +64,11 @@ export async function ask(question, index) {
       found = true;
     }
   }
-  if (!found) {
-    return {
-      matched: false,
-      kind: "miss",
-      answer: "No match found for your query in the document. Please be more specific.",
-      highlight: "",
-      source: "",
-      related: [],
-    };
-  }
+  if (!found) return miss();
 
-  context = cleanExtractedText(context);
-  const inputText = `
-                            question: ${question},
-                            context : ${context},
-                          `;
-  const output = await generator(inputText, { max_new_tokens: 500, num_beams: 4 });
-  const generated = Array.isArray(output) ? output[0]?.generated_text : output?.generated_text;
-  return {
-    matched: true,
-    kind: "answer",
-    answer: String(generated || "").trim(),
-    highlight: "",
-    source: "",
-    related: [],
-  };
+  const answer = await generateFrom(question, context);
+  if (!answer) return miss();
+  return foundAnswer(answer);
 }
 
 export function suggestQuestions(passages) {
@@ -146,6 +133,119 @@ function mergeSplits(splits, separator) {
 function joinDocs(parts, separator) {
   const text = parts.join(separator).trim();
   return text || null;
+}
+
+const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+
+function questionKind(question) {
+  const text = question.trim().replace(/[?.!]+$/g, "").toLowerCase();
+  if (/^(what is this( document| pdf| file)?( about)?|what is it about|what's this( about)?|whats this( about)?|summary|summarize|summarise|overview|tell me about (this|it)( document| file| pdf)?)$/.test(text)) {
+    return "overview";
+  }
+  if (/e-?mail/.test(text)) return "email";
+  if (/\b(phone|mobile|cell|contact no|contact number)\b/.test(text)) return "phone";
+  if (/educat|degree|college|university|cgpa|gpa/.test(text)) return "education";
+  return "general";
+}
+
+async function askMatchingLines(question, index, pattern) {
+  const lines = [];
+  for (const item of index) {
+    for (const raw of item.passage.split("\n")) {
+      const line = raw.trim();
+      if (line.length < 8 || !pattern.test(line) || lines.includes(line)) continue;
+      lines.push(line);
+      if (lines.length >= 4) break;
+    }
+    if (lines.length >= 4) break;
+  }
+  if (!lines.length) return null;
+  const generated = await generateFrom(question, lines.join("\n"));
+  const answer = generated && !lines.every((line) => line.includes(generated) && generated.length < 12)
+    ? generated
+    : lines.slice(0, 3).join("\n");
+  return foundAnswer(answer);
+}
+
+async function askFact(question, index, kind) {
+  const hits = [];
+  for (const item of index) {
+    const fact = kind === "email" ? item.passage.match(EMAIL)?.[0] : phoneIn(item.passage);
+    if (!fact) continue;
+    hits.push({ ...item, fact, line: lineContaining(item.passage, fact) });
+  }
+  if (!hits.length) return miss();
+  const query = (await embedder(question, { pooling: "mean", normalize: true })).tolist()[0];
+  hits.sort((a, b) => squaredDistance(query, a.vector) - squaredDistance(query, b.vector));
+  const chosen = hits[0];
+  const generated = await generateFrom(question, chosen.line);
+  const answer = containsFact(kind, generated) ? generated : chosen.line;
+  return foundAnswer(answer);
+}
+
+async function askOverview(question, index) {
+  const lines = [];
+  for (const item of index) {
+    for (const raw of item.passage.split("\n")) {
+      const line = raw.trim();
+      if (line.length < 24 || lines.some((kept) => kept.slice(0, 48) === line.slice(0, 48))) continue;
+      lines.push(line);
+      if (lines.length >= 6) break;
+    }
+    if (lines.length >= 6) break;
+  }
+  if (!lines.length) return miss();
+  const generated = await generateFrom(question, lines.join("\n"));
+  const copied = lines.some((line) => generated && line.includes(generated) && generated.length < 100);
+  const answer = !generated || copied ? lines.slice(0, 4).join("\n") : generated;
+  return {
+    matched: true,
+    kind: "brief",
+    answer,
+    highlight: "",
+    source: "",
+    related: [],
+  };
+}
+
+async function generateFrom(question, context) {
+  const inputText = `
+                            question: ${question},
+                            context : ${cleanExtractedText(context)},
+                          `;
+  const output = await generator(inputText, { max_new_tokens: 80, num_beams: 4 });
+  const generated = Array.isArray(output) ? output[0]?.generated_text : output?.generated_text;
+  return String(generated || "").trim();
+}
+
+function phoneIn(text) {
+  const matches = text.match(/(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,5}\)?[\s-]?)?\d[\d\s()-]{8,}\d/g) || [];
+  return matches.map((item) => item.trim()).find((item) => item.replace(/\D/g, "").length >= 10) || "";
+}
+
+function containsFact(kind, answer) {
+  if (!answer) return false;
+  if (kind === "email") return EMAIL.test(answer);
+  return Boolean(phoneIn(answer));
+}
+
+function lineContaining(passage, needle) {
+  return passage.split("\n").map((line) => line.trim()).find((line) => line.includes(needle)) || needle;
+}
+
+function foundAnswer(answer) {
+  return { matched: true, kind: "answer", answer, highlight: "", source: "", related: [] };
+}
+
+function miss() {
+  return {
+    matched: false,
+    kind: "miss",
+    answer: "No match found for your query in the document. Please be more specific.",
+    highlight: "",
+    source: "",
+    related: [],
+  };
 }
 
 function cleanExtractedText(text) {
