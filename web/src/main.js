@@ -1,5 +1,5 @@
 import "./style.css";
-import { ask, buildIndex, loadModels, modelsReady, overviewText, suggestQuestions } from "./engine.js";
+import { ask, buildIndex, loadModels, modelsReady, suggestQuestions } from "./engine.js";
 import { assertPdf, extractPdf } from "./pdf.js";
 
 const fileInput = document.querySelector("#file");
@@ -164,16 +164,8 @@ async function ingest(file) {
     showLines(index.map((item) => item.passage));
     suggestions = suggestQuestions(index.map((item) => item.passage));
     renderPrompts();
-    messages.push({
-      role: "bot",
-      kind: "brief",
-      text: overviewText(index.map((item) => item.passage)),
-      highlight: "",
-      source: "",
-      related: [],
-    });
     clearButton.hidden = false;
-    setStatus("Ask a question about this PDF.");
+    setStatus("PDF is processed.");
     renderTranscript();
     questionInput.focus();
   } catch (error) {
@@ -212,8 +204,8 @@ function renderTranscript() {
       steps.className = "steps";
       for (const [title, detail] of [
         ["Open", "A PDF, including a scanned page."],
-        ["Ask", "A name, date, or amount in the file."],
-        ["Read", "The line that answers it, marked."],
+        ["Ask", "A question about what the file says."],
+        ["Read", "An answer written from the matching passage."],
       ]) {
         const item = document.createElement("li");
         const name = document.createElement("strong");
