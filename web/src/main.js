@@ -1,5 +1,5 @@
 import "./style.css";
-import { ask, buildIndex, loadModels, modelsReady, suggestQuestions } from "./engine.js";
+import { ask, buildIndex, loadModels, modelsReady, overviewText, suggestQuestions } from "./engine.js";
 import { assertPdf, extractPdf } from "./pdf.js";
 
 const fileInput = document.querySelector("#file");
@@ -167,7 +167,7 @@ async function ingest(file) {
     messages.push({
       role: "bot",
       kind: "brief",
-      text: index.slice(0, 4).map((item) => item.passage).join("\n"),
+      text: overviewText(index.map((item) => item.passage)),
       highlight: "",
       source: "",
       related: [],
