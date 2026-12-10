@@ -6,7 +6,11 @@ const fileInput = document.querySelector("#file");
 const drop = document.querySelector("#drop");
 const sampleButton = document.querySelector("#sample");
 const clearButton = document.querySelector("#clear");
-const fileMeta = document.querySelector("#file-meta");
+const fileCard = document.querySelector("#file-card");
+const fileName = document.querySelector("#file-name");
+const fileDetail = document.querySelector("#file-detail");
+const readyPill = document.querySelector("#ready-pill");
+const statusDot = document.querySelector("#status-dot");
 const status = document.querySelector("#status");
 const bar = document.querySelector("#bar");
 const transcript = document.querySelector("#transcript");
@@ -80,7 +84,7 @@ sampleButton.addEventListener("click", async () => {
 clearButton.addEventListener("click", () => {
   index = [];
   messages.length = 0;
-  fileMeta.textContent = "";
+  showFile("", "");
   clearButton.hidden = true;
   setStatus(ready ? "Ready for a PDF." : "Preparing the reading models…");
   renderTranscript();
@@ -93,9 +97,9 @@ form.addEventListener("submit", async (event) => {
   if (!question || busy || !index.length) return;
   questionInput.value = "";
   messages.push({ role: "user", text: question });
-  renderTranscript();
   setBusy(true);
   setStatus("Searching the document…");
+  renderTranscript();
   try {
     const result = await ask(question, index);
     messages.push({ role: "bot", text: result.answer, source: result.matched ? result.source : "" });
@@ -132,7 +136,7 @@ async function ingest(file) {
   index = [];
   renderTranscript();
   clearButton.hidden = true;
-  fileMeta.textContent = file.name;
+  showFile(file.name, "Reading…");
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const extracted = await extractPdf(bytes, (label) => setStatus(label));
@@ -142,16 +146,19 @@ async function ingest(file) {
     setStatus("Indexing the document…");
     index = await buildIndex(extracted.text);
     const pageLabel = extracted.pageCount === 1 ? "1 page" : `${extracted.pageCount} pages`;
+    const passageLabel = index.length === 1 ? "1 passage" : `${index.length} passages`;
     const extra = [
       extracted.ocrPages ? `${extracted.ocrPages} scanned` : "",
       extracted.skipped ? `${extracted.skipped} left unread` : "",
     ].filter(Boolean);
-    fileMeta.textContent = [file.name, pageLabel, extra.join(", ")].filter(Boolean).join(" · ");
+    showFile(file.name, [pageLabel, passageLabel, extra.join(", ")].filter(Boolean).join(" · "));
     clearButton.hidden = false;
     setStatus("Ask a question about this PDF.");
     renderTranscript();
   } catch (error) {
     index = [];
+    showFile("", "");
+    clearButton.hidden = true;
     setStatus(error.message || "That PDF could not be read.", true);
   } finally {
     setBusy(false);
@@ -165,12 +172,35 @@ function renderTranscript() {
     const empty = document.createElement("div");
     empty.className = "empty";
     const heading = document.createElement("h2");
-    heading.textContent = index.length ? "Ask this document a question." : "Open a PDF, then ask it something.";
+    heading.textContent = busy
+      ? "Reading the document."
+      : index.length
+        ? "Ask this document a question."
+        : "Open a PDF, then ask it something.";
     const copy = document.createElement("p");
+    copy.className = "lede";
     copy.textContent = index.length
-      ? "Answers come from the text in the file you just opened."
-      : "A short invoice is included if you want to see it work before using your own file.";
+      ? "Each answer is taken from a passage in the file you opened."
+      : "Start with the sample invoice, or drop in a file of your own.";
     empty.append(heading, copy);
+    if (!index.length && !busy) {
+      const steps = document.createElement("ol");
+      steps.className = "steps";
+      for (const [title, detail] of [
+        ["Open", "A PDF, including a scanned page."],
+        ["Ask", "Something the document actually says."],
+        ["Read", "The answer, with the passage it came from."],
+      ]) {
+        const item = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = title;
+        const note = document.createElement("span");
+        note.textContent = detail;
+        item.append(name, note);
+        steps.append(item);
+      }
+      empty.append(steps);
+    }
     if (index.length) {
       const row = document.createElement("div");
       row.className = "suggestions";
@@ -197,18 +227,39 @@ function renderTranscript() {
     const body = document.createElement("div");
     body.className = "body";
     const text = document.createElement("p");
+    text.className = message.role === "bot" ? "answer" : "";
     text.textContent = message.text;
     body.append(text);
-    if (message.source) {
+    if (message.source && message.source !== message.text) {
+      const cite = document.createElement("p");
+      cite.className = "cite";
+      cite.textContent = "From the document";
       const source = document.createElement("p");
       source.className = "source";
       source.textContent = message.source;
-      body.append(source);
+      body.append(cite, source);
     }
     row.append(body);
     transcript.append(row);
   }
+  if (busy && messages.at(-1)?.role === "user") {
+    const pending = document.createElement("div");
+    pending.className = "bubble bot";
+    const thinking = document.createElement("div");
+    thinking.className = "thinking";
+    thinking.setAttribute("role", "status");
+    thinking.setAttribute("aria-label", "Searching the document");
+    for (let mark = 0; mark < 3; mark += 1) thinking.append(document.createElement("i"));
+    pending.append(thinking);
+    transcript.append(pending);
+  }
   transcript.scrollTop = transcript.scrollHeight;
+}
+
+function showFile(name, detail) {
+  fileName.textContent = name;
+  fileDetail.textContent = detail;
+  fileCard.hidden = !name;
 }
 
 function setBusy(value) {
@@ -220,13 +271,24 @@ function syncComposer() {
   const enabled = ready && !busy && index.length > 0;
   questionInput.disabled = !enabled;
   submitButton.disabled = !enabled;
+  questionInput.placeholder = enabled ? "Ask a question about this PDF" : "Open a PDF to ask a question";
   sampleButton.disabled = busy || !ready;
   fileInput.disabled = busy || !ready;
+  readyPill.hidden = !(ready && index.length && !busy);
+  paintDot();
 }
 
 function setStatus(text, isError = false) {
   status.textContent = text;
   status.classList.toggle("bad", isError);
+  paintDot();
+}
+
+function paintDot() {
+  statusDot.className = "dot";
+  if (status.classList.contains("bad")) statusDot.classList.add("bad");
+  else if (busy || !ready) statusDot.classList.add("wait");
+  else statusDot.classList.add("ready");
 }
 
 function setBar(ratio) {
