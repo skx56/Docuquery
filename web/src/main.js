@@ -1,5 +1,5 @@
 import "./style.css";
-import { ask, buildIndex, loadModels, modelsReady } from "./engine.js";
+import { ask, buildIndex, loadModels, modelsReady, suggestQuestions } from "./engine.js";
 import { assertPdf, extractPdf } from "./pdf.js";
 
 const fileInput = document.querySelector("#file");
@@ -13,6 +13,9 @@ const readyPill = document.querySelector("#ready-pill");
 const statusDot = document.querySelector("#status-dot");
 const status = document.querySelector("#status");
 const bar = document.querySelector("#bar");
+const linesLabel = document.querySelector("#lines-label");
+const linesList = document.querySelector("#lines");
+const prompts = document.querySelector("#prompts");
 const transcript = document.querySelector("#transcript");
 const form = document.querySelector("#ask");
 const questionInput = document.querySelector("#question");
@@ -22,12 +25,7 @@ const messages = [];
 let index = [];
 let busy = false;
 let ready = false;
-
-const suggestions = [
-  "What is the invoice number?",
-  "When is payment due?",
-  "What is the amount due?",
-];
+let suggestions = [];
 
 setStatus("Preparing the reading models…");
 renderTranscript();
@@ -84,7 +82,10 @@ sampleButton.addEventListener("click", async () => {
 clearButton.addEventListener("click", () => {
   index = [];
   messages.length = 0;
+  suggestions = [];
   showFile("", "");
+  showLines([]);
+  renderPrompts();
   clearButton.hidden = true;
   setStatus(ready ? "Ready for a PDF." : "Preparing the reading models…");
   renderTranscript();
@@ -102,7 +103,15 @@ form.addEventListener("submit", async (event) => {
   renderTranscript();
   try {
     const result = await ask(question, index);
-    messages.push({ role: "bot", text: result.answer, source: result.matched ? result.source : "" });
+    messages.push({
+      role: "bot",
+      kind: result.kind,
+      text: result.answer,
+      highlight: result.highlight,
+      source: result.source,
+      sourceLabel: result.matched ? "From the document" : "Closest line",
+      related: result.related,
+    });
     setStatus("Ready for another question.");
   } catch {
     messages.push({
@@ -152,12 +161,27 @@ async function ingest(file) {
       extracted.skipped ? `${extracted.skipped} left unread` : "",
     ].filter(Boolean);
     showFile(file.name, [pageLabel, passageLabel, extra.join(", ")].filter(Boolean).join(" · "));
+    showLines(index.map((item) => item.passage));
+    suggestions = suggestQuestions(index.map((item) => item.passage));
+    renderPrompts();
+    messages.push({
+      role: "bot",
+      kind: "brief",
+      text: index.slice(0, 4).map((item) => item.passage).join("\n"),
+      highlight: "",
+      source: "",
+      related: [],
+    });
     clearButton.hidden = false;
     setStatus("Ask a question about this PDF.");
     renderTranscript();
+    questionInput.focus();
   } catch (error) {
     index = [];
+    suggestions = [];
     showFile("", "");
+    showLines([]);
+    renderPrompts();
     clearButton.hidden = true;
     setStatus(error.message || "That PDF could not be read.", true);
   } finally {
@@ -188,8 +212,8 @@ function renderTranscript() {
       steps.className = "steps";
       for (const [title, detail] of [
         ["Open", "A PDF, including a scanned page."],
-        ["Ask", "Something the document actually says."],
-        ["Read", "The answer, with the passage it came from."],
+        ["Ask", "A name, date, or amount in the file."],
+        ["Read", "The line that answers it, marked."],
       ]) {
         const item = document.createElement("li");
         const name = document.createElement("strong");
@@ -201,43 +225,47 @@ function renderTranscript() {
       }
       empty.append(steps);
     }
-    if (index.length) {
-      const row = document.createElement("div");
-      row.className = "suggestions";
-      for (const suggestion of suggestions) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "chip";
-        chip.textContent = suggestion;
-        chip.addEventListener("click", () => {
-          questionInput.value = suggestion;
-          form.requestSubmit();
-        });
-        row.append(chip);
-      }
-      empty.append(row);
-    }
     transcript.append(empty);
     return;
   }
 
   for (const message of messages) {
     const row = document.createElement("div");
-    row.className = `bubble ${message.role}`;
+    row.className = `bubble ${message.role} ${message.kind || ""}`;
     const body = document.createElement("div");
     body.className = "body";
-    const text = document.createElement("p");
-    text.className = message.role === "bot" ? "answer" : "";
-    text.textContent = message.text;
-    body.append(text);
-    if (message.source && message.source !== message.text) {
+    if (message.kind === "brief") {
       const cite = document.createElement("p");
       cite.className = "cite";
-      cite.textContent = "From the document";
+      cite.textContent = "Opening lines";
+      body.append(cite);
+    }
+    const text = document.createElement("p");
+    text.className = message.role === "bot" ? "answer" : "";
+    fillHighlighted(text, message.text, message.highlight);
+    body.append(text);
+    if (message.source && message.kind === "miss") {
+      const cite = document.createElement("p");
+      cite.className = "cite";
+      cite.textContent = message.sourceLabel || "Closest line";
       const source = document.createElement("p");
       source.className = "source";
       source.textContent = message.source;
       body.append(cite, source);
+    }
+    if (message.related?.length) {
+      const related = document.createElement("div");
+      related.className = "related";
+      const cite = document.createElement("p");
+      cite.className = "cite";
+      cite.textContent = "Also nearby";
+      related.append(cite);
+      for (const line of message.related) {
+        const item = document.createElement("p");
+        item.textContent = line;
+        related.append(item);
+      }
+      body.append(related);
     }
     row.append(body);
     transcript.append(row);
@@ -260,6 +288,47 @@ function showFile(name, detail) {
   fileName.textContent = name;
   fileDetail.textContent = detail;
   fileCard.hidden = !name;
+}
+
+function showLines(passages) {
+  linesList.replaceChildren();
+  for (const passage of passages) {
+    const item = document.createElement("li");
+    item.textContent = passage;
+    linesList.append(item);
+  }
+  const visible = passages.length > 0;
+  linesList.hidden = !visible;
+  linesLabel.hidden = !visible;
+}
+
+function renderPrompts() {
+  prompts.replaceChildren();
+  for (const suggestion of suggestions) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = suggestion;
+    chip.addEventListener("click", () => {
+      if (busy || !index.length) return;
+      questionInput.value = suggestion;
+      form.requestSubmit();
+    });
+    prompts.append(chip);
+  }
+}
+
+function fillHighlighted(node, text, highlight) {
+  node.replaceChildren();
+  if (!highlight || !text?.includes(highlight)) {
+    node.textContent = text || "";
+    return;
+  }
+  const at = text.indexOf(highlight);
+  node.append(document.createTextNode(text.slice(0, at)));
+  const mark = document.createElement("mark");
+  mark.textContent = highlight;
+  node.append(mark, document.createTextNode(text.slice(at + highlight.length)));
 }
 
 function setBusy(value) {
