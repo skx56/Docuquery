@@ -31,7 +31,7 @@
             <span id="ready-pill" class="pill" hidden>Indexed</span>
           </div>
           <label class="drop" id="drop">
-            <input id="file" type="file" accept="application/pdf,.pdf" />
+            <input id="file" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" />
             <span class="drop-icon" aria-hidden="true">
               <svg viewBox="0 0 48 48" width="36" height="36">
                 <path d="M14 8h14l8 8v24H14z" fill="none" stroke="currentColor" stroke-width="1.8" />
@@ -39,7 +39,7 @@
                 <path d="M20 28h8M24 24v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
               </svg>
             </span>
-            <span class="drop-title">Drop a PDF here</span>
+            <span class="drop-title">Drop a PDF or image here</span>
             <span class="drop-hint">or click to browse · 15 MB max</span>
           </label>
           <button id="sample" class="sample" type="button">
@@ -67,8 +67,8 @@
           <div id="transcript" class="transcript"></div>
           <div id="prompts" class="prompts"></div>
           <form id="ask" class="composer">
-            <label class="sr" for="question">Ask a question about the PDF</label>
-            <input id="question" type="text" placeholder="Open a PDF to ask a question" autocomplete="off" disabled />
+            <label class="sr" for="question">Ask a question about this document</label>
+            <input id="question" type="text" placeholder="Open a PDF or image to ask a question" autocomplete="off" disabled />
             <button id="submit" type="submit" disabled>Ask</button>
           </form>
         </section>

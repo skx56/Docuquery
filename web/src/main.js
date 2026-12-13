@@ -1,6 +1,6 @@
 import "./style.css";
 import { ask, buildIndex, loadModels, modelsReady, suggestQuestions } from "./engine.js";
-import { assertPdf, extractPdf } from "./pdf.js";
+import { assertDocument, extractImage, extractPdf } from "./pdf.js";
 
 const fileInput = document.querySelector("#file");
 const drop = document.querySelector("#drop");
@@ -36,7 +36,7 @@ loadModels((update) => {
 })
   .then(() => {
     ready = true;
-    setStatus("Ready for a PDF.");
+    setStatus("Ready for a PDF or an image.");
     setBar(1);
     syncComposer();
   })
@@ -87,7 +87,7 @@ clearButton.addEventListener("click", () => {
   showLines([]);
   renderPrompts();
   clearButton.hidden = true;
-  setStatus(ready ? "Ready for a PDF." : "Preparing the reading models…");
+  setStatus(ready ? "Ready for a PDF or an image." : "Preparing the reading models…");
   renderTranscript();
   syncComposer();
 });
@@ -109,7 +109,7 @@ form.addEventListener("submit", async (event) => {
       text: result.answer,
       highlight: result.highlight,
       source: result.source,
-      sourceLabel: result.matched ? "From the document" : "Closest line",
+      sourceLabel: "From the document",
       related: result.related,
     });
     setStatus("Ready for another question.");
@@ -129,8 +129,9 @@ form.addEventListener("submit", async (event) => {
 });
 
 async function ingest(file) {
+  let kind = "";
   try {
-    assertPdf(file);
+    kind = assertDocument(file);
   } catch (error) {
     setStatus(error.message, true);
     return;
@@ -147,14 +148,20 @@ async function ingest(file) {
   clearButton.hidden = true;
   showFile(file.name, "Reading…");
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const extracted = await extractPdf(bytes, (label) => setStatus(label));
+    const extracted = kind === "image"
+      ? await extractImage(file, (label) => setStatus(label))
+      : await extractPdf(new Uint8Array(await file.arrayBuffer()), (label) => setStatus(label));
+    document.querySelector(".file-glyph").textContent = kind === "image" ? "IMG" : "PDF";
     if (!extracted.text.trim()) {
       throw new Error("No text could be read from that PDF.");
     }
     setStatus("Indexing the document…");
     index = await buildIndex(extracted.text);
-    const pageLabel = extracted.pageCount === 1 ? "1 page" : `${extracted.pageCount} pages`;
+    const pageLabel = kind === "image"
+      ? "1 image"
+      : extracted.pageCount === 1
+        ? "1 page"
+        : `${extracted.pageCount} pages`;
     const passageLabel = index.length === 1 ? "1 passage" : `${index.length} passages`;
     const extra = [
       extracted.ocrPages ? `${extracted.ocrPages} scanned` : "",
@@ -192,18 +199,18 @@ function renderTranscript() {
       ? "Reading the document."
       : index.length
         ? "Ask this document a question."
-        : "Open a PDF, then ask it something.";
+        : "Open a PDF or an image, then ask it something.";
     const copy = document.createElement("p");
     copy.className = "lede";
     copy.textContent = index.length
       ? "Each answer is taken from a passage in the file you opened."
-      : "Start with the sample invoice, or drop in a file of your own.";
+      : "Start with the sample invoice, or drop in a PDF or image of your own.";
     empty.append(heading, copy);
     if (!index.length && !busy) {
       const steps = document.createElement("ol");
       steps.className = "steps";
       for (const [title, detail] of [
-        ["Open", "A PDF, including a scanned page."],
+        ["Open", "A PDF or a photo of a page."],
         ["Ask", "A question about what the file says."],
         ["Read", "An answer written from the matching passage."],
       ]) {
@@ -236,7 +243,7 @@ function renderTranscript() {
     text.className = message.role === "bot" ? "answer" : "";
     fillHighlighted(text, message.text, message.highlight);
     body.append(text);
-    if (message.source && message.kind === "miss") {
+    if (message.source) {
       const cite = document.createElement("p");
       cite.className = "cite";
       cite.textContent = message.sourceLabel || "Closest line";
@@ -332,7 +339,7 @@ function syncComposer() {
   const enabled = ready && !busy && index.length > 0;
   questionInput.disabled = !enabled;
   submitButton.disabled = !enabled;
-  questionInput.placeholder = enabled ? "Ask a question about this PDF" : "Open a PDF to ask a question";
+  questionInput.placeholder = enabled ? "Ask a question about this document" : "Open a PDF or image to ask a question";
   sampleButton.disabled = busy || !ready;
   fileInput.disabled = busy || !ready;
   readyPill.hidden = !(ready && index.length && !busy);
