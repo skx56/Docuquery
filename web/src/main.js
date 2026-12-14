@@ -196,15 +196,15 @@ function renderTranscript() {
     empty.className = "empty";
     const heading = document.createElement("h2");
     heading.textContent = busy
-      ? "Reading the document."
+      ? "Reading every line."
       : index.length
-        ? "Ask this document a question."
-        : "Open a PDF or an image, then ask it something.";
+        ? "The page is open."
+        : "Drop a page. Ask it anything.";
     const copy = document.createElement("p");
     copy.className = "lede";
     copy.textContent = index.length
-      ? "Each answer is taken from a passage in the file you opened."
-      : "Start with the sample invoice, or drop in a PDF or image of your own.";
+      ? "Ask something specific. The answer is written from the lines that match."
+      : "A PDF or a photo. Nothing leaves this browser.";
     empty.append(heading, copy);
     if (!index.length && !busy) {
       const steps = document.createElement("ol");
@@ -332,11 +332,13 @@ function fillHighlighted(node, text, highlight) {
 
 function setBusy(value) {
   busy = value;
+  document.body.classList.toggle("reading", value);
   syncComposer();
 }
 
 function syncComposer() {
   const enabled = ready && !busy && index.length > 0;
+  document.body.classList.toggle("armed", enabled);
   questionInput.disabled = !enabled;
   submitButton.disabled = !enabled;
   questionInput.placeholder = enabled ? "Ask a question about this document" : "Open a PDF or image to ask a question";

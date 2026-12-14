@@ -7,22 +7,23 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   </head>
   <body>
+    <div class="glow" aria-hidden="true"></div>
     <header class="top">
-        <div class="brand">
-          <span class="mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22">
-              <path d="M6 3.5h8.2L19 8.2V20.5H6z" fill="none" stroke="currentColor" stroke-width="1.6" />
-              <path d="M14 3.8V8.2H18.4" fill="none" stroke="currentColor" stroke-width="1.6" />
-              <path d="M9 12.5h6M9 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-            </svg>
-          </span>
-          <div>
-            <p class="kicker">Document questions</p>
-            <h1>Docuquery</h1>
-          </div>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22">
+            <path d="M6 3.5h8.2L19 8.2V20.5H6z" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M14 3.8V8.2H18.4" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M9 12.5h6M9 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </span>
+        <div>
+          <p class="kicker">Ask the page</p>
+          <h1>Docuquery</h1>
         </div>
-        <p class="privacy">The file stays in this browser.</p>
-      </header>
+      </div>
+      <p class="privacy">The file stays in this browser.</p>
+    </header>
     <div class="shell">
       <div class="workspace">
         <aside class="tray">
@@ -32,6 +33,7 @@
           </div>
           <label class="drop" id="drop">
             <input id="file" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" />
+            <span class="beam" aria-hidden="true"></span>
             <span class="drop-icon" aria-hidden="true">
               <svg viewBox="0 0 48 48" width="36" height="36">
                 <path d="M14 8h14l8 8v24H14z" fill="none" stroke="currentColor" stroke-width="1.8" />
