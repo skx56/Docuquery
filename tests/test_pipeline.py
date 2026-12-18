@@ -2,13 +2,19 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_core.messages import AIMessage
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.runnables import RunnableLambda
 
-from app.agent import build_graph, pack
-from app.indexing import load_pages, split_pages
-from app.retrieval import Index, fuse
-from app.strategies import compress, follow_links, late_pool, page_score
+from app.agentic_rag import build_agentic_rag_graph
+from app.document_loaders import lazy_loader
+from app.graphrag_intro import build_knowledge_graph, traverse_graph_for_answer
+from app.late_chunking import late_pool
+from app.multimodal_rag import page_score
+from app.prod_hybrid_search import hybrid_retrieve
+from app.rag_pipeline import FALLBACK, build_rag_chain, create_kb, format_docs
+from app.text_splitters import document_splitter
 
 
 class LocalEmbeddings(Embeddings):
@@ -21,72 +27,94 @@ class LocalEmbeddings(Embeddings):
         return [self.embed_query(text) for text in texts]
 
 
-@pytest.fixture(scope="module")
-def index():
-    chunks = list(split_pages(load_pages(Path("documents"))))
-    return Index(chunks, LocalEmbeddings())
+@pytest.fixture
+def pages():
+    return list(lazy_loader(Path("documents")))
 
 
-def test_search(index):
-    docs = index.search("warranty", k=1)
+def test_load_split(tmp_path):
+    (tmp_path / "one.txt").write_text("alpha " * 200)
+    (tmp_path / "two.md").write_text("beta")
+    (tmp_path / "skip.csv").write_text("gamma")
+    chunks = document_splitter(lazy_loader(tmp_path))
+    assert len(chunks) > 2
+    assert all(len(d.page_content) <= 500 and d.metadata["page"] == 1 for d in chunks)
+    assert {d.metadata["source"] for d in chunks} == {"one.txt", "two.md"}
+
+
+def test_search(pages):
+    retriever = create_kb(pages, LocalEmbeddings(), None)
+    docs = retriever.invoke("warranty")
     assert "two years" in docs[0].page_content
-    assert index.search("router", source="missing.md") == []
-    assert "[handbook.md p.1]" in pack(docs)
-    assert pack(docs, 1) == ""
+    assert "[handbook.md p.1]" in format_docs(docs)
+    assert format_docs(docs, 1) == ""
+    with pytest.raises(ValueError, match="source"):
+        create_kb(pages, LocalEmbeddings(), None, source="missing.md")
 
 
-def test_fusion(index):
-    a, b = index.chunks[:2]
-    assert fuse([[a, b], [b]], 1) == [b]
+def test_fusion(pages):
+    a, b = document_splitter(pages)[:2]
+    first, second = Mock(), Mock()
+    first.invoke.return_value = [a, b]
+    second.invoke.return_value = [b]
+    assert hybrid_retrieve("test", [first, second], [0.5, 0.5], 1) == [b]
 
 
-def test_rewrite(index):
-    model = Mock()
-    model.invoke.side_effect = [
-        AIMessage(content=t) for t in ["NO", "warranty", "YES", "two years"]
-    ]
-    result = build_graph(index, model, agentic=True).invoke(
-        {"question": "How long am I covered?"}
+def test_rewrite(pages):
+    queries = []
+
+    def search(q):
+        queries.append(q)
+        return pages
+
+    model = FakeListChatModel(responses=["0", "warranty", "1", "two years"])
+    result = build_agentic_rag_graph(RunnableLambda(search), model).invoke(
+        {"query": "covered?", "max_retries": 1}
     )
-    assert result["tries"] == 2
-    assert result["answer"] == "two years"
-    assert "two years" in model.invoke.call_args.args[0][1][1]
+    assert queries == ["covered?", "warranty"]
+    assert result["generation"] == "two years"
+    assert "two years" in result["context"]
 
 
-def test_bounded_retry(index):
-    model = Mock()
-    model.invoke.return_value = AIMessage(content="NO")
-    result = build_graph(index, model, agentic=True).invoke({"question": "Who won?"})
-    assert model.invoke.call_count == 3
-    assert "enough evidence" in result["answer"]
+def test_bounded_retry(pages):
+    model = FakeListChatModel(responses=["0", "reword", "invalid"])
+    result = build_agentic_rag_graph(RunnableLambda(lambda _: pages), model).invoke(
+        {"query": "Who won?", "max_retries": 1}
+    )
+    assert result["retry_count"] == 1
+    assert result["generation"] == FALLBACK
 
 
-def test_grounding(index):
-    llm = Mock()
-    llm.invoke.return_value = AIMessage(content="30 days")
-    result = build_graph(index, llm).invoke({"question": "return"})
+def test_grounding(pages):
+    llm = FakeListChatModel(responses=["30 days"])
+    result = build_rag_chain(create_kb(pages, LocalEmbeddings(), llm), llm).invoke(
+        "return"
+    )
     assert result["answer"] == "30 days"
     assert "30 calendar days" in result["context"]
 
 
 def test_strategies():
-    assert follow_links(
-        [("A", "owns", "B"), ("B", "uses", "C")], "A", ["owns", "uses"]
-    ) == ["C"]
+    graph = build_knowledge_graph([("A", "owns", "B"), ("B", "uses", "C")])
+    assert traverse_graph_for_answer(graph, "A", ["owns", "uses"]) == ["C"]
     assert late_pool([[1, 2], [3, 4]], [(0, 2)]).tolist() == [[2, 3]]
     assert page_score([[1, 0], [0, 1]], [[1, 0], [0, 1]]) == 2
-    model = Mock()
-    model.invoke.return_value = AIMessage(content="approved\ninvented")
-    assert compress("approved\nother", "?", model) == "approved"
 
 
-def test_source_filter_and_contextual_text(tmp_path):
+@pytest.mark.parametrize("parent", [True, False])
+def test_source_filter_and_contextual_text(tmp_path, parent):
     (tmp_path / "one.md").write_text("It lasts two years.")
     (tmp_path / "two.txt").write_text("A router has ports.")
-    chunks = list(split_pages(load_pages(tmp_path)))
-    chunks[0].metadata["index_text"] = "Generated warranty description"
-    idx = Index(chunks, LocalEmbeddings())
-    docs = idx.search("router", source="one.md")
+    model = FakeListChatModel(responses=["Generated warranty description"])
+    retriever = create_kb(
+        list(lazy_loader(tmp_path)),
+        LocalEmbeddings(),
+        model,
+        contextual=True,
+        source="one.md",
+        parent=parent,
+    )
+    docs = retriever.invoke("router")
     assert len(docs) == 1
     assert docs[0].page_content == "It lasts two years."
 
@@ -94,8 +122,7 @@ def test_source_filter_and_contextual_text(tmp_path):
 def test_cli(monkeypatch, capsys):
     from app import __main__ as cli
 
-    model = Mock()
-    model.invoke.return_value = AIMessage(content="30 days [handbook.md p.1]")
+    model = FakeListChatModel(responses=["30 days [handbook.md p.1]"])
     monkeypatch.setattr(cli, "encoder", LocalEmbeddings)
     monkeypatch.setattr(cli, "chat_model", lambda: model)
     monkeypatch.setattr("sys.argv", ["app", "return", "--parent", "--show-context"])
@@ -105,8 +132,55 @@ def test_cli(monkeypatch, capsys):
     assert "30 days [handbook.md p.1]" in output
 
 
-def test_semantic_split():
-    from app.indexing import topic_blocks
+def test_advanced_retrieval():
+    pages = [
+        Document(
+            page_content="Router. Router. Warranty. Warranty.",
+            metadata={"source": "a", "page": 1},
+        )
+    ]
+    model = FakeListChatModel(
+        responses=["warranty\ncoverage", "Warranty.\ninvented", "Warranty."]
+    )
+    retriever = create_kb(
+        pages, LocalEmbeddings(), model, semantic=True, multi=True, compress=True
+    )
+    docs = retriever.invoke("coverage")
+    assert docs and all(d.page_content == "Warranty." for d in docs)
 
-    blocks = topic_blocks("Router. Router. Warranty. Warranty.", LocalEmbeddings())
-    assert blocks == ["Router. Router.", "Warranty. Warranty."]
+
+def test_pdf_page_numbers(tmp_path):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=200, height=200)
+    page = pdf.add_blank_page(width=200, height=200)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    content = DecodedStreamObject()
+    content.set_data(b"BT /F1 12 Tf 20 50 Td (Sample text) Tj ET")
+    page[NameObject("/Contents")] = pdf._add_object(content)
+    pdf.write(tmp_path / "notice.pdf")
+    docs = list(lazy_loader(tmp_path))
+    assert len(docs) == 1
+    assert docs[0].page_content == "Sample text"
+    assert docs[0].metadata == {"source": "notice.pdf", "page": 2}
+
+
+def test_comparison(pages):
+    from app.long_context_vs_rag import compare_latency
+
+    model = FakeListChatModel(responses=["30 days"])
+    retriever = create_kb(pages, LocalEmbeddings(), model)
+    results = list(compare_latency("return window?", pages, retriever, model))
+    assert [r["method"] for r in results] == ["long_context", "rag"]
+    assert all(r["answer"] == "30 days" for r in results)

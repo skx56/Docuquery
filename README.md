@@ -35,8 +35,8 @@ The first query should retrieve the troubleshooting section of `handbook.md`. Ch
 | --- | --- |
 | `--semantic` | Topic changes are better boundaries than paragraph breaks. |
 | `--contextual` | A chunk needs surrounding text to identify its subject. Generated descriptions help search. Answers use original text. |
-| `--parent` | A matching passage depends on a nearby condition. Retrieve the full page when it fits. |
-| `--multi` | Users phrase the same question in different ways. Search up to three variants. |
+| `--parent` | A matching passage depends on a nearby condition. Use vector search to expand matched child chunks to their parent sections (up to 800 characters). |
+| `--multi` | Users phrase the same question in different ways. Ask for two rewrites and also search the original. |
 | `--compress` | Long passages contain few useful lines. Keep only verbatim selections. |
 | `--source` | Restrict results to a relative filename. All files in the directory are still indexed. |
 
@@ -75,4 +75,4 @@ uv run pytest -q
 uv run ruff check app tests
 ```
 
-Tests use local embeddings, real Chroma collections and simulated model replies. They require no API key. The vector math and graph utilities in `app/strategies.py` accept precomputed inputs. They do not provision a vision encoder or graph database.
+Tests use local embeddings, real Chroma collections and simulated model replies. They require no API key. The standalone helpers in `app/late_chunking.py` and `app/multimodal_rag.py` take precomputed vectors. The in-memory graph utilities in `app/graphrag_intro.py` accept relationship triples. These utilities run independently of the document CLI.

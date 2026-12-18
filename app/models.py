@@ -16,3 +16,17 @@ class ChatResponse(BaseModel):
     model_used: str
     processing_time_ms: float
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class HealthResponse(BaseModel):
+    status: str
+    models_configured: bool
+
+
+class MetricsResponse(BaseModel):
+    total_requests: int
+    errors: int
+    avg_latency_ms: float
+    cache_hits: int
+    input_tokens: int
+    output_tokens: int

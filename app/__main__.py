@@ -1,10 +1,10 @@
 import argparse
 from pathlib import Path
 
-from .agent import build_graph
-from .config import chat_model, encoder, settings
-from .indexing import load_pages, split_pages
-from .retrieval import Index
+from .agentic_rag import build_agentic_rag_graph
+from .config import chat_model, encoder, get_settings
+from .document_loaders import lazy_loader
+from .rag_pipeline import build_rag_chain, create_kb
 
 
 def main():
@@ -18,7 +18,7 @@ def main():
         "--semantic", action="store_true", help="Split at topic changes"
     )
     parser.add_argument(
-        "--parent", action="store_true", help="Expand matches to full pages"
+        "--parent", action="store_true", help="Expand matches to parent sections"
     )
     parser.add_argument(
         "--agentic", action="store_true", help="Grade and retry weak matches once"
@@ -37,37 +37,37 @@ def main():
         "--contextual", action="store_true", help="Describe each chunk before indexing"
     )
     args = parser.parse_args()
-    if args.postgres and not settings().supabase_database_url:
+    if args.postgres and not get_settings().supabase_database_url:
         parser.error("Set SUPABASE_DATABASE_URL for --postgres")
-    pages = list(load_pages(args.directory))
+    pages = list(lazy_loader(args.directory))
     if not pages:
         parser.error("No text found. Check the directory or use text-based PDFs.")
-    embedding = encoder()
-    chunks = list(split_pages(pages, embedding if args.semantic else None))
-    parents = {(p.metadata["source"], p.metadata["page"]): p for p in pages}
-    model = chat_model()
-    if args.contextual:
-        from .strategies import contextualize
-
-        for chunk in chunks:
-            page = parents[chunk.metadata["source"], chunk.metadata["page"]]
-            chunk.metadata["index_text"] = contextualize(page, chunk, model)
-    index = Index(
-        chunks, embedding, settings().supabase_database_url if args.postgres else None
-    )
-    graph = build_graph(
-        index,
-        model,
-        multi=args.multi,
-        extract=args.compress,
+    if args.source and not any(d.metadata["source"] == args.source for d in pages):
+        parser.error("No matching source in the document directory")
+    llm = chat_model()
+    retriever = create_kb(
+        pages,
+        encoder(),
+        llm,
         source=args.source,
-        agentic=args.agentic,
-        parents=parents if args.parent else None,
+        database_url=get_settings().supabase_database_url if args.postgres else None,
+        parent=args.parent,
+        multi=args.multi,
+        semantic=args.semantic,
+        contextual=args.contextual,
+        compress=args.compress,
     )
-    result = graph.invoke({"question": args.question})
+    if args.agentic:
+        graph = build_agentic_rag_graph(retriever, llm)
+        result = graph.invoke({"query": args.question, "max_retries": 1})
+        answer = result["generation"]
+    else:
+        rag_chain = build_rag_chain(retriever, llm)
+        result = rag_chain.invoke(args.question)
+        answer = result["answer"]
     if args.show_context:
         print(result["context"])
-    print(result["answer"])
+    print(answer)
 
 
 if __name__ == "__main__":

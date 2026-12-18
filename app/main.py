@@ -1,40 +1,35 @@
 """Stateless model endpoint. No document content is loaded by the HTTP worker."""
 
-import hashlib
-import json
-import logging
-import time
-from collections import Counter
 from contextlib import asynccontextmanager
-from threading import Lock
 
-from cachetools import TTLCache
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from httpx import HTTPError
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from .config import chat_model, settings
-from .models import ChatRequest, ChatResponse
-from .security import injection, mask
+from .agent import ProductionAgent
+from .cache import ResponseCache
+from .config import chat_model, get_settings
+from .models import ChatRequest, ChatResponse, HealthResponse, MetricsResponse
+from .monitoring import MetricsCollector, RequestTimer
+from .security import SecurityPipeline
 
-config = settings()
+config = get_settings()
 limiter = Limiter(key_func=get_remote_address)
-lock = Lock()
-logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.models = [
-        chat_model(name) for name in (config.primary_model, config.fallback_model)
-    ]
-    app.state.cache = TTLCache(512, ttl=config.cache_ttl_seconds)
-    app.state.stats = Counter()
+    app.state.agent = ProductionAgent(
+        chat_model(config.primary_model),
+        chat_model(config.fallback_model),
+        config.max_retries,
+    )
+    app.state.cache = ResponseCache(config.cache_ttl_seconds)
+    app.state.metrics = MetricsCollector()
+    app.state.security = SecurityPipeline()
     yield
-    app.state.cache.clear()
 
 
 app = FastAPI(title="Docuquery", lifespan=lifespan)
@@ -46,84 +41,55 @@ async def limited(request, exc):
     return JSONResponse({"detail": "Too many requests"}, status_code=429)
 
 
-@app.get("/health")
+@app.get("/health", response_model=HealthResponse)
 def health():
-    return {"status": "healthy", "models_configured": bool(app.state.models)}
+    return HealthResponse(
+        status="healthy", models_configured=app.state.agent is not None
+    )
 
 
-@app.get("/metrics")
+@app.get("/metrics", response_model=MetricsResponse)
 def metrics():
-    with lock:
-        stats = app.state.stats.copy()
-    count = stats["requests"]
-    return {
-        "total_requests": count,
-        "errors": stats["errors"],
-        "avg_latency_ms": round(stats["elapsed"] / max(count, 1), 2),
-        "cache_hits": stats["hits"],
-        "input_tokens": stats["input_tokens"],
-        "output_tokens": stats["output_tokens"],
-    }
+    return app.state.metrics.summary
 
 
 @app.get("/cache/stats")
 def cache_stats():
-    with lock:
-        return {
-            "entries": len(app.state.cache),
-            "hits": app.state.stats["hits"],
-            "misses": app.state.stats["misses"],
-        }
+    return app.state.cache.stats
 
 
-@app.post("/chat")
+@app.post("/chat", response_model=ChatResponse)
 @limiter.limit(config.rate_limit)
-def chat(request: Request, body: ChatRequest) -> ChatResponse:
-    start = time.perf_counter()
+def chat(request: Request, body: ChatRequest):
+    timer = RequestTimer()
+    state = request.app.state
     success = cached = False
     usage = {}
     try:
-        if injection.search(body.message):
+        allowed, message = state.security.check_input(body.message)
+        if not allowed:
             raise HTTPException(400, "Blocked instruction")
-        text = mask(body.message)
-        key = hashlib.sha256(json.dumps([body.thread_id, text]).encode()).digest()
-        with lock:
-            reply = app.state.cache.get(key)
-            cached = reply is not None
-            app.state.stats["hits" if cached else "misses"] += 1
+        reply = state.cache.get(message, body.thread_id)
+        cached = reply is not None
         if not cached:
-            for model in app.state.models:
-                try:
-                    result = model.invoke(text)
-                    if not result.text.strip():
-                        continue
-                    usage = result.usage_metadata or {}
-                    reply = mask(result.text), model.model_name
-                    break
-                except (HTTPError, TimeoutError) as exc:
-                    logger.warning(json.dumps({"provider_error": type(exc).__name__}))
-            else:
-                raise HTTPException(503, "Models unavailable. Please retry later.")
-            with lock:
-                app.state.cache[key] = reply
+            result = state.agent.invoke(message)
+            if result.get("error"):
+                raise HTTPException(503, result["error"])
+            usage = result["usage"]
+            reply = (
+                state.security.check_output(result["response"]),
+                result["model_used"],
+            )
+            state.cache.set(message, reply, body.thread_id)
         success = True
         return ChatResponse(
             response=reply[0],
             model_used=reply[1],
-            thread_id=body.thread_id,
             cached=cached,
-            processing_time_ms=round((time.perf_counter() - start) * 1000, 2),
+            thread_id=body.thread_id,
+            processing_time_ms=timer.elapsed_ms,
         )
     finally:
-        elapsed = (time.perf_counter() - start) * 1000
-        with lock:
-            app.state.stats.update(
-                requests=1,
-                errors=int(not success),
-                elapsed=elapsed,
-                input_tokens=usage.get("input_tokens", 0),
-                output_tokens=usage.get("output_tokens", 0),
-            )
-        logger.info(
-            json.dumps({"success": success, "cached": cached, "ms": round(elapsed, 2)})
+        state.metrics.record_request(
+            timer.elapsed_ms, usage, cache_hit=cached, error=not success
         )

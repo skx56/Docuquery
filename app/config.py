@@ -1,12 +1,12 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 from pydantic import Field
 from pydantic_settings import BaseSettings
-
-from .local import LocalChat, LocalEmbeddings
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -21,13 +21,33 @@ class Settings(BaseSettings):
 
 
 @lru_cache
-def settings():
+def get_settings():
     return Settings()
 
 
+OLLAMA_URL = (
+    "http://host.docker.internal:11434"
+    if os.getenv("IN_CONTAINER") == "1"
+    else "http://127.0.0.1:11434"
+)
+
+
 def chat_model(name=None):
-    return LocalChat(name or settings().primary_model, settings().max_retries)
+    name = name or get_settings().primary_model
+    return ChatOllama(
+        model=name,
+        temperature=0,
+        reasoning=False if name.startswith("qwen3") else None,
+        num_ctx=8192,
+        num_predict=512,
+        base_url=OLLAMA_URL,
+        client_kwargs={"trust_env": False, "timeout": 180},
+    )
 
 
 def encoder():
-    return LocalEmbeddings()
+    return OllamaEmbeddings(
+        model="all-minilm:latest",
+        base_url=OLLAMA_URL,
+        client_kwargs={"trust_env": False, "timeout": 180},
+    )

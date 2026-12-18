@@ -12,7 +12,41 @@ patterns = {
 }
 
 
-def mask(text):
-    for label, pattern in patterns.items():
-        text = re.sub(pattern, f"[{label}]", text)
-    return text
+class InputSanitizer:
+    def check(self, text):
+        return injection.search(text) is None
+
+
+class PIIDetector:
+    def detect(self, text):
+        return {
+            label: matches
+            for label, pattern in patterns.items()
+            if (matches := re.findall(pattern, text))
+        }
+
+    def mask(self, text):
+        for label, pattern in patterns.items():
+            text = re.sub(pattern, f"[{label}]", text)
+        return text
+
+
+class OutputValidator:
+    def __init__(self, detector):
+        self.detector = detector
+
+    def validate(self, text):
+        return self.detector.mask(text)
+
+
+class SecurityPipeline:
+    def __init__(self):
+        self.sanitizer = InputSanitizer()
+        self.detector = PIIDetector()
+        self.validator = OutputValidator(self.detector)
+
+    def check_input(self, text):
+        return self.sanitizer.check(text), self.detector.mask(text)
+
+    def check_output(self, text):
+        return self.validator.validate(text)
