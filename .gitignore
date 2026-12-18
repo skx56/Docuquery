@@ -1,0 +1,12 @@
+.venv/
+.env*
+!.env.example
+*.pyc
+__pycache__/
+.pytest_cache/
+.DS_Store
+chroma*/
+*.sqlite*
+*.log
+documents/*
+!documents/handbook.md

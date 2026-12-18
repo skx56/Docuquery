@@ -1,86 +1,75 @@
 # Docuquery
 
-<p align="center">
-<img alt="Python" src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge" />
-  <img alt="Streamlit" src="https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge" />
-  <img alt="LangChain" src="https://img.shields.io/badge/LangChain-1C3C3C?style=for-the-badge" />
-  <img alt="FAISS" src="https://img.shields.io/badge/FAISS-2B6CB0?style=for-the-badge" />
-  <img alt="Hugging Face" src="https://img.shields.io/badge/Hugging%20Face-FFD21E?style=for-the-badge" />
-  <img alt="NLP" src="https://img.shields.io/badge/NLP-4B5563?style=for-the-badge" />
-</p>
+Ask questions about PDF, Markdown and text documents from the terminal. Inspect the exact excerpts used to generate an answer, including the filename and page number.
 
-<p align="center">
-  <strong>A retrieval-augmented document question-answering system for extracting, indexing, and querying unstructured files.</strong>
-</p>
+## Run locally
 
-Docuquery turns documents into an interactive knowledge base. It extracts text from PDFs and images, builds vector indexes, and presents a Streamlit interface where users can ask grounded questions over their own documents.
+Install [uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
 
-## Core Capabilities
-
-- Extracts text from PDFs, images, and document inputs.
-- Builds embedding-backed indexes for semantic retrieval.
-- Answers user questions with context from indexed documents.
-- Includes model download and extraction utilities for local setup.
-
-## Technical Architecture
-
-The application combines extraction utilities, embedding/indexing dependencies, and a Streamlit app. FAISS provides vector search while document loaders and OCR-related packages broaden input coverage.
-
-## Architecture Diagram
-
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 55, "rankSpacing": 70, "curve": "basis"}, "themeVariables": {"fontSize": "16px", "fontFamily": "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"}}}%%
-flowchart TD
-  Documents["PDFs, Images, and<br/>Documents"] --> Extractor["Text and OCR Extraction"]
-  Extractor --> Chunks["Chunking and<br/>Preprocessing"]
-  Chunks --> Embeddings["Embedding Generation"]
-  Embeddings --> FAISS["FAISS Vector Index"]
-  Question["User Question"] --> Retrieval["Semantic Retrieval"]
-  FAISS --> Retrieval
-  Retrieval --> Answer["Grounded Answer"]
-  Answer --> Streamlit["Streamlit Interface"]
-
-  classDef inputs fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2.5px;
-  classDef process fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2.5px;
-  classDef data fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2.5px;
-  classDef agent fill:#F3E8FF,stroke:#9333EA,color:#581C87,stroke-width:2.5px;
-  classDef output fill:#FFE4E6,stroke:#E11D48,color:#881337,stroke-width:2.5px;
-  class Documents,Question inputs;
-  class Extractor,Chunks,Embeddings,Retrieval,Streamlit process;
-  class FAISS data;
-  class Answer output;
-  linkStyle default stroke:#64748B,stroke-width:2.5px;
+```sh
+uv sync --locked
+cp .env.example .env
 ```
 
-## Technology Stack
+Set `OPENAI_API_KEY` in `.env`. The example handbook is ready to query.
 
-- Streamlit for the interactive application.
-- FAISS and sentence-transformer style embeddings for retrieval.
-- LangChain components for retrieval workflows.
-- PyMuPDF, pytesseract, pdf2image, and OpenCV for document extraction.
-- Hugging Face tooling for local model assets.
-
-## Repository Structure
-
-- `app.py` - Streamlit application entry point.
-- `extractor.py` - Document extraction utilities.
-- `download_models.py` - Model asset setup helper.
-- `requirements.txt` - Python dependencies.
-- `image.png` - Project visual asset.
-- `new.png` - Project visual asset.
-
-## Getting Started
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+```sh
+uv run python -m app "How do I resolve E_LINK_42?" --show-context
+uv run python -m app "Are engraved products returnable?" --agentic
+uv run python -m app "How long is the warranty?" --directory ./documents --source handbook.md
 ```
 
-```bash
-streamlit run app.py
+The first query should retrieve the troubleshooting section of `handbook.md`. Check that the answer tells you to reseat the cable and restart the modem before the router. Citations are model-generated. Use `--show-context` to verify them.
+
+## How a query runs
+
+1. Read each text file or PDF page and split it into chunks of up to 500 characters with up to 50 characters of overlap. Scanned PDFs need text extraction first.
+2. Embed the chunks with OpenAI and index them in an in-memory Chroma collection. Build a BM25 keyword index over the same passages.
+3. Combine both rankings with reciprocal rank fusion. Select up to three passages and pack complete excerpts into a 6,000-byte budget.
+4. Pass the question and labeled excerpts to the model. With `--agentic`, LangGraph checks whether the evidence suffices, tries a rewritten query once if needed, then answers or abstains.
+
+| Option | Use it when |
+| --- | --- |
+| `--semantic` | Topic changes are better boundaries than paragraph breaks. |
+| `--contextual` | A chunk needs surrounding text to identify its subject. Generated descriptions help search. Answers use original text. |
+| `--parent` | A matching passage depends on a nearby condition. Retrieve the full page when it fits. |
+| `--multi` | Users phrase the same question in different ways. Search up to three variants. |
+| `--compress` | Long passages contain few useful lines. Keep only verbatim selections. |
+| `--source` | Restrict results to a relative filename. All files in the directory are still indexed. |
+
+**Data and cost.** Each local run reindexes the selected directory. Text is sent to OpenAI for embeddings and answering. Optional strategies may add model calls. Use a dedicated folder containing only documents you can share with the provider. Tracing is off by default. Setting `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` can send prompts and excerpts to LangSmith.
+
+### Persistent vectors
+
+Enable the vector extension on a PostgreSQL database, set `SUPABASE_DATABASE_URL` to a `postgresql+psycopg://` connection string and run the following.
+
+```sh
+uv run --extra postgres python -m app "What does the warranty cover?" --postgres
 ```
 
-## Professional Context
+This writes documents, metadata and embeddings to PostgreSQL. A changed corpus creates another collection. Old collections remain until removed by the database operator. Local keyword rankings are rebuilt each run.
 
-This project demonstrates retrieval-augmented application design, document processing, OCR workflows, and local knowledge-base interaction.
+## Chat service
+
+The separate stateless chat service answers general prompts. It has no access to the document directory. A thread ID partitions cache keys and carries no conversation memory.
+
+```sh
+uv run uvicorn app.main:app --port 8000
+# From another terminal
+curl http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"message":"Explain cosine similarity","thread_id":"demo"}'
+```
+
+Open `/docs` for the interactive API. Repeat the same request to see a cache hit. Check `/health` for process readiness, `/metrics` for latency, errors and token use, and `/cache/stats` for cache activity. Health checks do not contact OpenAI.
+
+The service limits requests per IP, masks common contact details, checks for some injection patterns and tries a fallback model after provider errors. These checks are heuristic. Cache entries, rate limits and metrics are process-local. Add authenticated access and restrict diagnostics before exposing the service publicly. Anyone with access can incur model costs.
+
+Run the API in a container with `docker compose up --build`. The Render blueprint reads the provider key from a deployment secret.
+
+## Verify
+
+```sh
+uv run pytest -q
+uv run ruff check app tests
+```
+
+Tests use local embeddings, real Chroma collections and simulated model replies. They require no API key. The vector math and graph utilities in `app/strategies.py` accept precomputed inputs. They do not provision a vision encoder or graph database.
