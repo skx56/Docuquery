@@ -5,6 +5,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev && useradd --create-home docuquery
 COPY app ./app
 USER docuquery
+ENV IN_CONTAINER=1
 ENV PATH="/srv/.venv/bin:$PATH"
 EXPOSE 8000
 HEALTHCHECK CMD python -c "from urllib.request import urlopen; urlopen('http://localhost:8000/health', timeout=3)"

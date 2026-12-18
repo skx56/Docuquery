@@ -83,8 +83,11 @@ def build_graph(
         ).text.strip()
 
     def grade(state):
-        result = ask(state, "Is there enough evidence to answer? Reply YES or NO.")
-        return {"supported": result.upper() == "YES"}
+        result = ask(
+            state,
+            "Does a passage give a rule or fact answering the question? A conditional answer counts as YES. Reply with only YES or NO.",
+        )
+        return {"supported": result.upper().rstrip(".!") == "YES"}
 
     def route(state):
         if state["supported"]:
@@ -105,7 +108,7 @@ def build_graph(
         return {
             "answer": ask(
                 state,
-                "Use only the excerpts. Cite each claim with [filename p.number]. If unsupported, say you don't know.",
+                "Give a concise answer using only facts in the excerpts. Include relevant exceptions and cite [filename p.number]. If no passage answers the question, reply only with I don't know.",
             )
         }
 

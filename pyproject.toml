@@ -6,10 +6,10 @@ requires-python = ">=3.12,<3.14"
 dependencies = [
     "fastapi>=0.129", "uvicorn>=0.41", "slowapi>=0.1.9",
     "pydantic-settings>=2.13", "python-dotenv>=1.2",
-    "langchain-openai>=1.1,<2", "langgraph>=1.0,<2", "langsmith>=0.7",
+    "httpx>=0.28", "langgraph>=1.0,<2", "langsmith>=0.7",
     "langchain-core>=1.2,<2", "langchain-text-splitters>=1,<2",
     "langchain-chroma>=1.1,<2", "chromadb>=1.5,<2",
-    "rank-bm25>=0.2.2", "pypdf>=6", "numpy>=2", "tiktoken>=0.12",
+    "rank-bm25>=0.2.2", "pypdf>=6", "numpy>=2",
     "networkx>=3.4", "cachetools>=6",
 ]
 
@@ -17,4 +17,4 @@ dependencies = [
 postgres = ["langchain-postgres>=0.0.16,<0.1", "psycopg[binary]>=3.2", "greenlet>=3"]
 
 [dependency-groups]
-dev = ["httpx>=0.28", "pytest>=9", "ruff>=0.14"]
+dev = ["pytest>=9", "ruff>=0.14"]

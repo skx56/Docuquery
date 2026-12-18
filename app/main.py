@@ -11,7 +11,7 @@ from threading import Lock
 from cachetools import TTLCache
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from openai import OpenAIError
+from httpx import HTTPError
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -100,7 +100,7 @@ def chat(request: Request, body: ChatRequest) -> ChatResponse:
                     usage = result.usage_metadata or {}
                     reply = mask(result.text), model.model_name
                     break
-                except (OpenAIError, TimeoutError) as exc:
+                except (HTTPError, TimeoutError) as exc:
                     logger.warning(json.dumps({"provider_error": type(exc).__name__}))
             else:
                 raise HTTPException(503, "Models unavailable. Please retry later.")

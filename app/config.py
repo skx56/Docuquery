@@ -1,17 +1,19 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from pydantic import Field
 from pydantic_settings import BaseSettings
+
+from .local import LocalChat, LocalEmbeddings
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Settings(BaseSettings):
-    primary_model: str = "gpt-4o-mini"
-    fallback_model: str = "gpt-4o"
+    primary_model: Literal["llama3.2:3b", "qwen3:8b"] = "qwen3:8b"
+    fallback_model: Literal["llama3.2:3b", "qwen3:8b"] = "llama3.2:3b"
     rate_limit: str = "20/minute"
     cache_ttl_seconds: int = Field(300, ge=0)
     max_retries: int = Field(2, ge=0, le=5)
@@ -24,13 +26,8 @@ def settings():
 
 
 def chat_model(name=None):
-    return ChatOpenAI(
-        model=name or settings().primary_model,
-        temperature=0,
-        max_retries=settings().max_retries,
-        timeout=30,
-    )
+    return LocalChat(name or settings().primary_model, settings().max_retries)
 
 
 def encoder():
-    return OpenAIEmbeddings(model="text-embedding-3-small", timeout=30)
+    return LocalEmbeddings()
