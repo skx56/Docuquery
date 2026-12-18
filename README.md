@@ -1,6 +1,114 @@
 # Docuquery
 
-Ask questions about PDF, Markdown and text documents from the terminal. Inspect the exact excerpts used to generate an answer, including the filename and page number.
+**[Open the live workspace](https://skx56.github.io/Docuquery/)** · [Architecture](#architecture) · [Run locally](#run-locally)
+
+Ask questions about PDF, Markdown and text documents. Open a citation to read the passage and page behind an answer.
+
+### Try it in a minute
+
+1. Open the workspace and choose **What’s the limit for hotel stays?** Check the three cities with higher limits in the Travel Policy citation.
+2. Uncheck Travel Policy and ask the same question again to see how the available evidence changes.
+3. Upload a text-based PDF, Markdown or TXT file. The first upload deselects the samples. Click a filename to preview or remove it.
+
+| Mode | Where it runs | How the answer is produced |
+| --- | --- | --- |
+| Browser search | GitHub Pages or localhost | BM25 keyword search with heading boosts and a small synonym list. Displays the highest-ranked passage verbatim. |
+| Browser AI | Compatible WebGPU browsers | Optional Qwen 2.5 0.5B generation over retrieved passages. Downloads several hundred MB on first use. Falls back to excerpts if unavailable. |
+| Local RAG | FastAPI on your machine | MiniLM embeddings, Chroma, BM25, reciprocal rank fusion and Qwen 3 through Ollama. |
+
+The hosted site sends no document text to a server. It loads PDF.js and optional WebLLM from a CDN and downloads model assets for Browser AI. Reload to clear the workspace. Local RAG sends selected text to the local FastAPI process. Each question is independent. The UI accepts up to 10 MB per file and 200 selected pages totaling up to 100,000 characters per request.
+
+## Architecture
+
+### System overview
+
+```mermaid
+flowchart TB
+    User([Reader]) --> UI["Document workspace"]
+    Pages["GitHub Pages · static assets"] -.-> UI
+    UI --> Parse["PDF.js / text reader"]
+    Parse --> Select["Selected pages + question"]
+    Select -->|Browser| Search["BM25 passage ranking"]
+    Search -->|Direct excerpts| Result["Answer and expandable sources"]
+    Search -->|Optional| GPU["WebGPU · Qwen 2.5"]
+    GPU --> Result
+    Select -->|Local server only| API["FastAPI · POST /api/ask"]
+    API --> RAG["LangChain · hybrid retrieval"]
+    RAG --> LLM["Ollama · Qwen 3"]
+    LLM --> Result
+    classDef rust fill:#fce7da,stroke:#ae502f,color:#552b19
+    classDef teal fill:#e1f0e8,stroke:#50826d,color:#1f4937
+    class UI,Result rust
+    class API,RAG,LLM teal
+```
+
+### Local indexing and retrieval
+
+```mermaid
+flowchart LR
+    Docs["Pages"] --> Split["Recursive chunks<br/>500 chars · 50 overlap"]
+    Split --> Embed["MiniLM"] --> DB[("Chroma")]
+    Split --> BM["BM25 index"]
+    Q["Question"] --> V["Query embedding"] --> DB
+    Q --> BM
+    DB --> R["Reciprocal rank fusion"]
+    BM --> R
+    R --> C["Top 3 excerpts<br/>Source + page"]
+    C --> P["Prompt"]
+    Q --> P
+    P --> A["Qwen 3 answer"]
+```
+
+The web endpoint builds a fresh index per request and releases the collection after answering. The CLI additionally supports persistent pgvector storage, parent retrieval, query expansion, compression and agentic retries. General chat uses a separate endpoint.
+
+### Request lifecycle
+
+```mermaid
+sequenceDiagram
+    actor Reader
+    participant UI as Local workspace
+    participant API as FastAPI
+    participant Index as Chroma + BM25
+    participant Model as Ollama
+    Reader->>UI: Choose sources and ask
+    UI->>API: POST /api/ask with page text
+    API->>API: Validate size, rate and question
+    API->>Model: Embed chunks and query
+    Model-->>API: MiniLM vectors
+    API->>Index: Rank dense and lexical matches
+    Index-->>API: Source passages
+    alt Evidence fits the prompt
+        API->>Model: Question and labeled excerpts
+        Model-->>API: Generated answer
+    else No usable excerpts
+        API->>API: Return insufficient evidence
+    end
+    API->>Index: Delete temporary collection
+    API-->>UI: Answer and source passages
+    Reader->>UI: Expand a citation
+```
+
+### Agentic retrieval and general chat
+
+```mermaid
+flowchart TB
+    subgraph cli["CLI · --agentic"]
+      A["Question"] --> B["Retrieve and grade passages"]
+      B -->|Evidence accepted| C["Generate answer"]
+      B -->|No evidence and retry available| D["Rewrite query"]
+      D --> B
+      B -->|Retries exhausted without evidence| E["Abstain"]
+    end
+    subgraph chat["POST /chat · no document access"]
+      F["Validate and mask input"] --> G{"Cache hit?"}
+      G -->|Yes| H["Return cached response"]
+      G -->|No| I["Qwen 3"]
+      I -->|Provider failure| J["Llama 3.2"]
+      J -->|Failure| K["HTTP 503"]
+      I -->|Success| L["Mask output and cache"]
+      J -->|Success| L
+    end
+```
 
 ## Run locally
 
@@ -14,7 +122,9 @@ uv sync --locked
 
 The optional chat fallback uses `ollama pull llama3.2:3b`. No API key or account is required. The default configuration works without an environment file. To customize the chat service, copy `.env.example` to `.env` and edit the values.
 
-Try the included handbook.
+Start the local workspace with `uv run uvicorn app.main:app --port 8000` and open [localhost:8000](http://127.0.0.1:8000/). Select **Local RAG** for the full pipeline.
+
+Alternatively, query the included handbook from the terminal.
 
 ```sh
 uv run python -m app "How do I resolve E_LINK_42?" --show-context
@@ -24,7 +134,7 @@ uv run python -m app "How long is the warranty?" --directory ./documents --sourc
 
 The first query should retrieve the troubleshooting section of `handbook.md`. Check that the answer tells you to reseat the cable and restart the modem before the router. Citations are model-generated. Use `--show-context` to verify them.
 
-## How a query runs
+## How a local query runs
 
 1. Read each text file or PDF page and split it into chunks of up to 500 characters with up to 50 characters of overlap. Scanned PDFs need text extraction first.
 2. Embed the chunks with MiniLM through local Ollama and index them in an in-memory Chroma collection. Build a BM25 keyword index over the same passages.
@@ -72,6 +182,7 @@ Run the API in a container with `docker compose up --build`. Ollama must be reac
 
 ```sh
 uv run pytest -q
+node --test tests/browser.test.mjs
 uv run ruff check app tests
 ```
 

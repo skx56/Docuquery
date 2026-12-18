@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-local="false">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Docuquery · Document workspace</title>
+    <link rel="icon" href="assets/logo.svg" />
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body>
+    <div id="shade" hidden></div>
+    <aside id="sidebar">
+      <div class="brand">
+        <img src="assets/logo.svg" alt="" width="34" />Docuquery<button
+          id="closeMenu"
+          aria-label="Close sidebar"
+          data-icon="x"
+        ></button>
+      </div>
+      <div class="sidebody">
+        <div class="sideheading">
+          <h2>Sources <span id="count"></span></h2>
+          <button id="toggleAll">Deselect all</button>
+        </div>
+        <button id="drop">
+          <span data-icon="upload"></span><b>Upload documents</b
+          ><span>Drop PDF, TXT or MD files here</span>
+        </button>
+        <input type="file" id="files" accept=".md,.txt,.pdf" multiple hidden />
+        <div id="list"></div>
+        <button id="restore" hidden data-icon="reset">Restore samples</button>
+      </div>
+      <div class="sidefoot">
+        <button id="architecture" data-icon="network">Architecture</button>
+        <a
+          href="https://github.com/skx56/Docuquery"
+          target="_blank"
+          rel="noopener"
+          data-icon="github"
+          >View on GitHub<span data-icon="arrow"></span
+        ></a>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button
+          id="menu"
+          data-icon="panel"
+          aria-label="Toggle sources"
+        ></button>
+        <h2>Workspace</h2>
+        <span class="mobilebrand">Docuquery</span>
+        <button id="mode" aria-label="Choose answer mode">
+          <i></i><span id="modeLabel">Browser search</span
+          ><span data-icon="down"></span>
+        </button>
+        <button id="clear" data-icon="new">New chat</button>
+      </header>
+      <section id="stage">
+        <div class="column">
+          <div id="intro">
+            <img src="assets/book.svg" alt="" width="246" height="128" />
+            <h1>Ask your <em>documents</em></h1>
+            <p>Get answers with citations from your selected sources.</p>
+          </div>
+          <div id="thread" role="log" aria-live="polite"></div>
+          <div id="dock">
+            <form id="composer">
+              <textarea
+                rows="2"
+                id="question"
+                maxlength="1500"
+                aria-label="Question"
+                placeholder="Ask a question about your documents…"
+              ></textarea>
+              <div class="toolbar">
+                <button
+                  id="add"
+                  type="button"
+                  data-icon="clip"
+                  title="Attach files"
+                  aria-label="Attach files"
+                ></button>
+                <button id="scope" type="button" data-icon="stack"></button>
+                <span class="hint">Enter to send</span>
+                <button
+                  id="send"
+                  data-icon="up"
+                  aria-label="Send question"
+                ></button>
+              </div>
+            </form>
+          </div>
+          <div id="ideas">
+            <div class="caption">Try asking</div>
+            <div id="prompts"></div>
+          </div>
+        </div>
+      </section>
+      <footer>
+        <span data-icon="lock"></span
+        ><span id="privacy">Your files stay in this browser session.</span>
+      </footer>
+    </main>
+    <dialog id="modal" aria-labelledby="title">
+      <div class="dialogTop">
+        <h2 id="title"></h2>
+        <button id="close" data-icon="x" aria-label="Close"></button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="assets/app.js"></script>
+  </body>
+</html>

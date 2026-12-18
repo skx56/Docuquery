@@ -1,9 +1,13 @@
-"""Stateless model endpoint. No document content is loaded by the HTTP worker."""
+"""Chat and temporary document workspaces."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from httpx import HTTPError
+from ollama import ResponseError
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -14,6 +18,7 @@ from .config import chat_model, get_settings
 from .models import ChatRequest, ChatResponse, HealthResponse, MetricsResponse
 from .monitoring import MetricsCollector, RequestTimer
 from .security import SecurityPipeline
+from .workspace import Question, ask_documents
 
 config = get_settings()
 limiter = Limiter(key_func=get_remote_address)
@@ -93,3 +98,26 @@ def chat(request: Request, body: ChatRequest):
         state.metrics.record_request(
             timer.elapsed_ms, usage, cache_hit=cached, error=not success
         )
+
+
+WEB = Path(__file__).resolve().parents[1] / "docs"
+
+
+@app.post("/api/ask")
+@limiter.limit("8/minute")
+def ask(request: Request, body: Question):
+    if not request.app.state.security.sanitizer.check(body.question):
+        raise HTTPException(400, "Blocked instruction")
+    try:
+        return ask_documents(body)
+    except (ConnectionError, HTTPError, ResponseError, TimeoutError) as exc:
+        raise HTTPException(503, "Start Ollama and check your local models.") from exc
+
+
+@app.get("/", include_in_schema=False)
+def workspace():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace('data-local="false"', 'data-local="true"'))
+
+
+app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")

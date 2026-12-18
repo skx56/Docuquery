@@ -3,4 +3,5 @@
 !app/*.py
 !pyproject.toml
 !uv.lock
-!THIRD_PARTY_NOTICES.md
+!docs/
+!docs/**

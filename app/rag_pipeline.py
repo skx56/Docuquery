@@ -31,6 +31,7 @@ def create_kb(
     parent=False,
     multi=False,
     compress=False,
+    cleanup=None,
 ):
     embeddings = embedding_caching(embeddings)
     lookup = {(d.metadata["source"], d.metadata["page"]): d for d in pages}
@@ -48,6 +49,8 @@ def create_kb(
         for chunk in chunks:
             chunk.page_content = chunk.metadata.pop("index_text")
     vectorstore = create_vectorstore(chunks, embeddings, database_url)
+    if cleanup is not None and not database_url:
+        cleanup.callback(vectorstore.delete_collection)
     if parent:
         retriever = parent_document_retriever(vectorstore, pages, source)
     else:
