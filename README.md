@@ -6,17 +6,18 @@ Ask questions about PDF, Markdown and text documents. Open a citation to read th
 
 ### Try it in a minute
 
-1. Open the workspace and choose **What’s the limit for hotel stays?** Check the three cities with higher limits in the Travel Policy citation.
-2. Uncheck Travel Policy and ask the same question again to see how the available evidence changes.
-3. Upload a text-based PDF, Markdown or TXT file. The first upload deselects the samples. Click a filename to preview or remove it.
+1. Upload a text-based PDF, Markdown or TXT file. Click its name to preview the extracted text or remove the file.
+2. Ask a short factual question in English. Open the citation to verify the answer in context.
+3. With several documents loaded, uncheck files to narrow the search.
 
 | Mode | Where it runs | How the answer is produced |
 | --- | --- | --- |
-| Browser search | GitHub Pages or localhost | BM25 keyword search with heading boosts and a small synonym list. Displays the highest-ranked passage verbatim. |
+| Smart answers | GitHub Pages or localhost | MiniLM cosine similarity and normalized BM25 rank passages. TinyRoBERTa trained on SQuAD 2 extracts a short answer from up to three candidates. Check the citation, as models can make mistakes. |
+| Keyword search | GitHub Pages or localhost | Instant BM25 excerpts without model downloads. |
 | Browser AI | Compatible WebGPU browsers | Optional Qwen 2.5 0.5B generation over retrieved passages. Downloads several hundred MB on first use. Falls back to excerpts if unavailable. |
 | Local RAG | FastAPI on your machine | MiniLM embeddings, Chroma, BM25, reciprocal rank fusion and Qwen 3 through Ollama. |
 
-The hosted site sends no document text to a server. It loads PDF.js and optional WebLLM from a CDN and downloads model assets for Browser AI. Reload to clear the workspace. Local RAG sends selected text to the local FastAPI process. Each question is independent. The UI accepts up to 10 MB per file and 200 selected pages totaling up to 100,000 characters per request.
+The hosted site sends no document text to a server. It loads PDF.js, Transformers.js and optional WebLLM from a CDN. Smart answers downloads about 105 MB of model weights on first use and reuses passage embeddings in a browser worker. If the models cannot load, the UI labels the fallback. Generic overview requests show selected excerpts. Questions longer than 300 characters use excerpts in Smart answers. Reload to clear the workspace. Local RAG sends selected text to the local FastAPI process. Each question is independent. The UI accepts up to 10 MB per file and 200 selected pages totaling up to 500,000 characters in browser modes or 100,000 in Local RAG. Image-only scans require OCR before upload.
 
 ## Architecture
 
@@ -28,8 +29,11 @@ flowchart TB
     Pages["GitHub Pages · static assets"] -.-> UI
     UI --> Parse["PDF.js / text reader"]
     Parse --> Select["Selected pages + question"]
-    Select -->|Browser| Search["BM25 passage ranking"]
-    Search -->|Direct excerpts| Result["Answer and expandable sources"]
+    Select -->|Smart answers| Search["MiniLM + BM25"]
+    Search --> Reader["TinyRoBERTa"]
+    Select -->|Keyword search| Keywords["BM25"]
+    Keywords --> Result
+    Reader -->|Answer or excerpts| Result["Answer and expandable sources"]
     Search -->|Optional| GPU["WebGPU · Qwen 2.5"]
     GPU --> Result
     Select -->|Local server only| API["FastAPI · POST /api/ask"]

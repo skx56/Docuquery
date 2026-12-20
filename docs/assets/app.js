@@ -1,5 +1,4 @@
-import { samples } from "./samples.js";
-import { search } from "./search.js";
+import { search, passages, overview, evidence } from "./search.js?v=2";
 const $ = (id) => document.getElementById(id);
 const icons = {
   x: "M6 6l12 12M6 18L18 6",
@@ -49,20 +48,17 @@ function el(tag, text = "", cls = "") {
   return n;
 }
 const local = document.documentElement.dataset.local === "true";
-let mode = local ? "local" : "search",
+let mode = local ? "local" : "reader",
   busy = false,
   engine,
   toastTimer;
 const modes = {
   local: "Local RAG",
-  search: "Browser search",
+  reader: "Smart answers",
+  search: "Keyword search",
   ai: "Browser AI",
 };
-const sources = samples.map((sample) => ({
-  ...sample,
-  selected: true,
-  pages: [{ page: 1, text: sample.text }],
-}));
+const sources = [];
 const selected = () => sources.filter((s) => s.selected);
 function toast(t) {
   clearTimeout(toastTimer);
@@ -105,6 +101,10 @@ function preview(s) {
     target.append(el("h3", "Page " + page.page), el("p", page.text, "text"));
   const remove = el("button", "Remove source", "danger");
   remove.onclick = () => {
+    if (busy)
+      return toast("Wait for the current answer before removing a file.");
+    worker?.terminate();
+    worker = undefined;
     sources.splice(sources.indexOf(s), 1);
     $("modal").close();
     render();
@@ -118,15 +118,11 @@ function render() {
       ? "Selected text is processed by your local server."
       : "Your files stay in this browser session.";
   $("list").replaceChildren();
-  $("prompts").replaceChildren();
   $("count").textContent = sources.length;
   $("toggleAll").textContent = sources.every((s) => s.selected)
     ? "Deselect all"
     : "Select all";
   $("toggleAll").hidden = !sources.length;
-  $("restore").hidden = samples.every((example) =>
-    sources.some((s) => s.question === example.question),
-  );
   const n = selected().length;
   $("scope").replaceChildren(
     icon("stack"),
@@ -146,9 +142,9 @@ function render() {
         "small",
         s.source.split(".").pop().toUpperCase() +
           " · " +
-          (s.question
-            ? "Sample"
-            : s.pages.length + " page" + (s.pages.length !== 1 ? "s" : "")),
+          s.pages.length +
+          " page" +
+          (s.pages.length !== 1 ? "s" : ""),
       ),
     );
     open.append(file, title);
@@ -163,35 +159,21 @@ function render() {
     };
     row.append(open, check);
     $("list").append(row);
-    if (s.selected && s.question) {
-      const btn = el("button", "", "prompt"),
-        line = el("span");
-      line.append(icon(s.icon), icon("arrow"));
-      btn.append(line, el("div", s.question));
-      btn.onclick = () => {
-        if (!busy) {
-          $("question").value = s.question;
-          $("composer").requestSubmit();
-        }
-      };
-      $("prompts").append(btn);
-    }
   }
-  $("ideas").hidden = !$("prompts").childElementCount;
+  $("introText").textContent = n
+    ? "Ask a question about your selected files or ask for highlights."
+    : "Upload a PDF, TXT or Markdown file to get started.";
+  $("start").hidden = n > 0;
+  $("start").textContent = sources.length
+    ? "Select sources"
+    : "Upload documents";
+  $("notice").hidden = mode !== "reader";
 }
+$("start").onclick = () =>
+  sources.length ? sidebar(true) : $("files").click();
 $("toggleAll").onclick = () => {
   const value = !sources.every((s) => s.selected);
   sources.forEach((s) => (s.selected = value));
-  render();
-};
-$("restore").onclick = () => {
-  for (const x of samples)
-    if (!sources.some((s) => s.question === x.question))
-      sources.push({
-        ...x,
-        pages: [{ page: 1, text: x.text }],
-        selected: true,
-      });
   render();
 };
 $("drop").onclick = $("add").onclick = () => $("files").click();
@@ -251,12 +233,10 @@ async function loadFiles(files) {
       const pages = (await readFile(f)).filter((p) => p.text);
       if (!pages.length)
         throw Error("No readable text found. Try a text-based PDF.");
-      if (pages.reduce((n, p) => n + p.text.length, 0) > 100000)
-        throw Error("This file exceeds 100,000 characters.");
+      if (pages.reduce((n, p) => n + p.text.length, 0) > 500000)
+        throw Error("This file exceeds 500,000 characters.");
       if (sources.length >= 30)
         throw Error("Remove a source before adding more files.");
-      if (!added && selected().every((s) => s.question))
-        sources.forEach((s) => (s.selected = false));
       sources.unshift({ source: f.name, pages, selected: true });
       added++;
     } catch (e) {
@@ -275,7 +255,9 @@ async function loadFiles(files) {
 }
 $("mode").onclick = () => {
   const box = modal("Answer mode");
-  for (const key of local ? ["local", "search", "ai"] : ["search", "ai"]) {
+  for (const key of local
+    ? ["local", "reader", "search", "ai"]
+    : ["reader", "search", "ai"]) {
     const btn = el(
       "button",
       modes[key] + (key === mode ? " ✓" : ""),
@@ -287,9 +269,11 @@ $("mode").onclick = () => {
       $("modal").close();
     };
     const desc = {
+      reader:
+        "Find answers in English using MiniLM and TinyRoBERTa on your device. About 105 MB of models on first use. No GPU required.",
       search:
         "Instant BM25 keyword search. Read the best matching excerpts directly in your browser.",
-      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU. Uses browser search if unavailable.",
+      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU. Uses excerpts if unavailable.",
       local:
         "Send selected text to the local FastAPI server for MiniLM, Chroma, BM25 and Qwen 3.",
     };
@@ -301,8 +285,8 @@ $("architecture").onclick = () => {
   for (const [title, steps, info] of [
     [
       "Hosted workspace",
-      ["Files", "Text passages", "BM25", "Sources"],
-      "Your browser reads the selected documents and ranks excerpts. Optional Browser AI uses WebGPU for on-device generation.",
+      ["Files", "Text passages", "MiniLM + BM25", "TinyRoBERTa"],
+      "Smart answers finds related passages and extracts an answer on your device. Optional Browser AI uses WebGPU for on-device generation.",
     ],
     [
       "Local document pipeline",
@@ -353,13 +337,51 @@ async function generate(question, refs, label) {
       },
       {
         role: "user",
-        content: refs.map((r) => r.text).join("\n") + "\nQuestion: " + question,
+        content:
+          refs
+            .map((r, i) => `[${i + 1}] ${r.source} p.${r.page}\n${r.text}`)
+            .join("\n") +
+          "\nQuestion: " +
+          question,
       },
     ],
     temperature: 0,
     max_tokens: 220,
   });
   return result.choices[0].message.content;
+}
+let worker;
+function read(docs, question, extract, body) {
+  return new Promise((resolve, reject) => {
+    worker ||= new Worker(new URL("./reader.js?v=2", import.meta.url), {
+      type: "module",
+    });
+    let timer;
+    function fail() {
+      clearTimeout(timer);
+      worker.terminate();
+      worker = undefined;
+      reject(Error("Browser reader unavailable"));
+    }
+    worker.onerror = fail;
+    worker.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      if (data.failed) return fail();
+      if (data.message) {
+        body.textContent = data.message;
+        timer = setTimeout(fail, 45000);
+        return;
+      }
+      worker.onmessage = null;
+      if (data.degraded) {
+        worker.terminate();
+        worker = undefined;
+      }
+      resolve(data);
+    };
+    timer = setTimeout(fail, 45000);
+    worker.postMessage({ docs, question, extract });
+  });
 }
 $("composer").onsubmit = async (e) => {
   e.preventDefault();
@@ -372,12 +394,22 @@ $("composer").onsubmit = async (e) => {
   const pages = selected().flatMap((s) =>
     s.pages.map((p) => ({ ...p, source: s.source })),
   );
-  if (!pages.length) return toast("Select at least one source.");
+  if (!pages.length)
+    return toast(
+      sources.length
+        ? "Select at least one source."
+        : "Upload a document first using the paperclip.",
+    );
   if (
     pages.length > 200 ||
-    pages.reduce((n, p) => n + p.text.length, 0) > 100000
+    pages.reduce((n, p) => n + p.text.length, 0) >
+      (mode === "local" ? 100000 : 500000)
   )
-    return toast("Select up to 200 pages and 100,000 characters per question.");
+    return toast(
+      mode === "local"
+        ? "Local RAG accepts 200 pages and 100,000 characters. Select fewer files or switch to Smart answers."
+        : "Select up to 200 pages and 500,000 characters per question.",
+    );
   busy = true;
   const current = mode;
   $("stage").classList.add("chat");
@@ -408,13 +440,43 @@ $("composer").onsubmit = async (e) => {
         throw Error(
           response.status === 429
             ? "Rate limit reached. Try again in a minute."
-            : "Local RAG unavailable. Check Ollama or switch to Browser search.",
+            : "Local RAG unavailable. Check Ollama or switch to Smart answers.",
         );
       const data = await response.json();
       refs = data.sources;
       answer = data.answer;
     } else {
-      refs = search(pages, question);
+      const summary = overview(question);
+      if (current === "search" || summary) {
+        refs = search(pages, question);
+        if (summary) label.textContent = "Selected excerpts";
+      } else {
+        try {
+          const result = await read(
+            passages(pages),
+            question,
+            current === "reader",
+            body,
+          );
+          refs = result.refs;
+          answer = result.answer;
+          if (answer) {
+            const [before, span, after] = evidence(refs[0].text, answer);
+            body.replaceChildren(before, el("mark", span), after);
+            label.textContent = "From your document";
+          }
+          if (result.degraded)
+            label.textContent = "Reader unavailable · related excerpts";
+          else if (!answer && current === "reader")
+            label.textContent =
+              question.length > 300
+                ? "Long question · excerpts only"
+                : "Related excerpts";
+        } catch {
+          refs = search(pages, question);
+          label.textContent = "Model unavailable · keyword search";
+        }
+      }
       if (current === "ai" && refs.length) {
         try {
           answer = await generate(question, refs, body);
@@ -425,11 +487,16 @@ $("composer").onsubmit = async (e) => {
           );
         }
       }
+      if (!answer && refs.length) {
+        answer = refs.map((r, i) => "[" + (i + 1) + "] " + r.text).join("\n\n");
+        if (!summary && current === "reader" && question.length <= 300)
+          answer =
+            "I couldn’t verify a direct answer. Closest passages\n\n" + answer;
+      }
       answer ||=
-        refs[0]?.text ||
-        "I couldn’t find a matching passage. Try different keywords or select more sources.";
+        "I couldn’t find evidence for this in the selected files. Check the text in the file preview or try another question.";
     }
-    body.textContent = answer;
+    if (!body.querySelector("mark")) body.textContent = answer;
     for (const [i, r] of refs.entries()) {
       const d = el("details");
       d.append(

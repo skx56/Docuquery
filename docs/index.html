@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Docuquery · Document workspace</title>
     <link rel="icon" href="assets/logo.svg" />
-    <link rel="stylesheet" href="assets/style.css" />
+    <link rel="stylesheet" href="assets/style.css?v=2" />
   </head>
   <body>
     <div id="shade" hidden></div>
@@ -28,7 +28,6 @@
         </button>
         <input type="file" id="files" accept=".md,.txt,.pdf" multiple hidden />
         <div id="list"></div>
-        <button id="restore" hidden data-icon="reset">Restore samples</button>
       </div>
       <div class="sidefoot">
         <button id="architecture" data-icon="network">Architecture</button>
@@ -51,7 +50,7 @@
         <h2>Workspace</h2>
         <span class="mobilebrand">Docuquery</span>
         <button id="mode" aria-label="Choose answer mode">
-          <i></i><span id="modeLabel">Browser search</span
+          <i></i><span id="modeLabel">Smart answers</span
           ><span data-icon="down"></span>
         </button>
         <button id="clear" data-icon="new">New chat</button>
@@ -61,7 +60,8 @@
           <div id="intro">
             <img src="assets/book.svg" alt="" width="246" height="128" />
             <h1>Ask your <em>documents</em></h1>
-            <p>Get answers with citations from your selected sources.</p>
+            <p id="introText"></p>
+            <button id="start" data-icon="upload">Upload documents</button>
           </div>
           <div id="thread" role="log" aria-live="polite"></div>
           <div id="dock">
@@ -91,10 +91,10 @@
               </div>
             </form>
           </div>
-          <div id="ideas">
-            <div class="caption">Try asking</div>
-            <div id="prompts"></div>
-          </div>
+          <p id="notice">
+            First question downloads about 105 MB of English AI models. For
+            instant excerpts, choose Keyword search.
+          </p>
         </div>
       </section>
       <footer>
@@ -110,6 +110,6 @@
       <div id="detail"></div>
     </dialog>
     <div id="toast" role="status" hidden></div>
-    <script type="module" src="assets/app.js"></script>
+    <script type="module" src="assets/app.js?v=2"></script>
   </body>
 </html>

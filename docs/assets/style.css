@@ -232,11 +232,6 @@ h2 {
   font-size: 12px;
   margin-top: 2px;
 }
-#restore {
-  font-size: 13px;
-  margin: 12px 0;
-  padding: 6px;
-}
 .sidefoot {
   margin: 0 20px;
   padding: 16px 0 21px;
@@ -419,55 +414,25 @@ textarea::placeholder {
   height: 21px;
   stroke-width: 2;
 }
-.caption {
-  font-size: 13px;
+#notice {
   color: var(--muted);
-  margin: 27px 0 11px 2px;
-  font-weight: 500;
+  font-size: 13px;
+  text-align: center;
+  margin: 16px auto;
+  max-width: 460px;
 }
-#prompts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 13px;
-}
-.prompt {
-  padding: 15px 17px 17px;
-  display: flex;
-  align-items: flex-start;
-  flex-direction: column;
-  justify-content: flex-start;
-  text-align: left;
-  gap: 11px;
-  border-radius: 15px;
-  background: #fffefa;
-  border: 1px solid var(--line);
-  font-size: 14px;
-  line-height: 1.45;
-  font-weight: 500;
-}
-.prompt > span {
-  display: flex;
-  justify-content: space-between;
+#start {
+  background: var(--rust);
+  color: white;
+  display: inline-flex;
   align-items: center;
-  width: 100%;
+  gap: 9px;
+  margin-top: 22px;
+  padding: 12px 20px;
+  border-radius: 12px;
 }
-.prompt svg:first-child {
-  color: #bd6522;
-}
-.prompt:nth-child(2) svg:first-child {
-  color: #397c73;
-}
-.prompt:nth-child(3) svg:first-child {
-  color: #8a679b;
-}
-.prompt svg + svg {
-  width: 15px;
-  color: #928b82;
-}
-.prompt:hover {
-  border-color: #d3b4a2;
-  background: #fff8ef;
-  box-shadow: 0 3px 10px #6c49280a;
+#start:hover {
+  background: #903918;
 }
 footer {
   padding: 12px 0 20px;
@@ -578,7 +543,7 @@ dialog::backdrop,
   display: flex;
   flex-direction: column;
 }
-.chat #ideas,
+.chat #notice,
 .chat #intro {
   display: none;
 }
@@ -627,6 +592,12 @@ dialog::backdrop,
 }
 .reply p {
   white-space: pre-wrap;
+}
+.reply mark {
+  background: #f9e3b6;
+  color: var(--ink);
+  font-weight: 600;
+  border-radius: 3px;
 }
 .reply details {
   padding: 10px 14px;
@@ -726,29 +697,6 @@ details p {
     visibility: hidden;
     font-size: 0;
   }
-  #prompts {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .prompt {
-    display: grid;
-    grid-template-columns: 20px 1fr 16px;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 12px;
-    font-size: 13px;
-  }
-  .prompt > span {
-    display: contents;
-  }
-  .prompt svg + svg {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .caption {
-    margin-top: 21px;
-  }
   .column {
     padding: 22px 0;
   }
@@ -765,9 +713,6 @@ details p {
   }
   #composer {
     margin-top: 22px;
-  }
-  .caption {
-    margin-top: 16px;
   }
   header {
     height: 62px;
