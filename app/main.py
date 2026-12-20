@@ -13,7 +13,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from .agent import ProductionAgent
-from .cache import ResponseCache
+from .cache import ResponseCache, redis_client
 from .config import chat_model, get_settings
 from .models import ChatRequest, ChatResponse, HealthResponse, MetricsResponse
 from .monitoring import MetricsCollector, RequestTimer
@@ -31,10 +31,17 @@ async def lifespan(app):
         chat_model(config.fallback_model),
         config.max_retries,
     )
-    app.state.cache = ResponseCache(config.cache_ttl_seconds)
+    app.state.cache = ResponseCache(
+        redis_client(config.redis_url),
+        config.cache_ttl_seconds,
+        (config.primary_model, config.fallback_model),
+    )
     app.state.metrics = MetricsCollector()
     app.state.security = SecurityPipeline()
-    yield
+    try:
+        yield
+    finally:
+        app.state.cache.close()
 
 
 app = FastAPI(title="Docuquery", lifespan=lifespan)

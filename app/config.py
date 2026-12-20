@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     primary_model: Literal["llama3.2:3b", "qwen3:8b"] = "qwen3:8b"
     fallback_model: Literal["llama3.2:3b", "qwen3:8b"] = "llama3.2:3b"
     rate_limit: str = "20/minute"
+    redis_url: str = Field("redis://127.0.0.1:6379/0", repr=False)
     cache_ttl_seconds: int = Field(300, ge=0)
     max_retries: int = Field(2, ge=0, le=5)
     supabase_database_url: str | None = None

@@ -100,12 +100,12 @@ flowchart TB
       B -->|Retries exhausted without evidence| E["Abstain"]
     end
     subgraph chat["POST /chat · no document access"]
-      F["Validate and mask input"] --> G{"Cache hit?"}
+      F["Validate and mask input"] --> G{"Redis cache hit?"}
       G -->|Yes| H["Return cached response"]
-      G -->|No| I["Qwen 3"]
+      G -->|Miss or offline| I["Qwen 3"]
       I -->|Provider failure| J["Llama 3.2"]
       J -->|Failure| K["HTTP 503"]
-      I -->|Success| L["Mask output and cache"]
+      I -->|Success| L["Mask output and write to Redis with TTL"]
       J -->|Success| L
     end
 ```
@@ -162,11 +162,14 @@ uv run --extra postgres python -m app "What does the warranty cover?" --postgres
 
 This writes documents, metadata and embeddings to PostgreSQL. A changed corpus creates another collection. Old collections remain until removed by the database operator. Local keyword rankings are rebuilt each run.
 
-## Chat service
+## Chat service and Redis
 
-The separate stateless chat service answers general prompts. It has no access to the document directory. A thread ID partitions cache keys and carries no conversation memory.
+`POST /chat` answers general prompts and shares replies across FastAPI workers through Redis. The document endpoint `/api/ask`, the CLI and the hosted browser workspace do not use this cache.
+
+For local Ollama, start Redis in Docker and run FastAPI on the host.
 
 ```sh
+docker compose up -d --wait redis
 uv run uvicorn app.main:app --port 8000
 # From another terminal
 curl http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"message":"Explain cosine similarity","thread_id":"demo"}'
@@ -174,7 +177,11 @@ curl http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"messag
 
 Open `/docs` for the interactive API. Repeat the same request to see a cache hit. Check `/health` for process readiness, `/metrics` for latency, errors and token use, and `/cache/stats` for cache activity. Health checks do not load or test the models.
 
-The service limits requests per IP, masks common contact details, checks for some injection patterns and tries a fallback model after provider errors. These checks are heuristic. Cache entries, rate limits and metrics are process-local. Add authenticated access and restrict diagnostics before exposing the service publicly. Requests consume local compute resources.
+Redis defaults to `redis://127.0.0.1:6379/0` on the host. Set `REDIS_URL` in `.env` to use a different instance. Compose uses its internal `redis` service and publishes port 6379 only on loopback. The default TTL is 300 seconds. Set `CACHE_TTL_SECONDS=0` to bypass the cache. If Redis is unavailable, the API runs inference as usual and `/cache/stats` reports `unavailable`.
+
+Keys include the model configuration and a digest of the thread ID and masked message. Redis holds the masked answer and serving model. The thread ID provides neither authentication nor conversation memory. The Compose cache uses a 128 MB memory limit with volatile LRU eviction and no disk persistence. Entries survive an API restart while Redis stays up and the TTL remains valid.
+
+The service limits requests per IP, masks common contact details, checks for some injection patterns and tries a fallback model after provider errors. These checks are heuristic. Redis shares cache entries and hit/miss counts. Rate limits and `/metrics` remain process-local. Add authenticated access and restrict diagnostics before exposing the service publicly. Requests consume local compute resources.
 
 Run the API in a container with `docker compose up --build`. Ollama must be reachable from the container at `host.docker.internal:11434`. If it only listens on loopback, run Uvicorn directly.
 
@@ -185,5 +192,7 @@ uv run pytest -q
 node --test tests/browser.test.mjs
 uv run ruff check app tests
 ```
+
+The default suite uses a Redis test double. To check cross-client reads and expiry against an isolated Redis server, start the Redis service and run `TEST_REDIS_URL=redis://127.0.0.1:6379/1 uv run pytest tests/test_cache.py`.
 
 Tests use local embeddings, real Chroma collections and simulated model replies. They require no API key. The standalone helpers in `app/late_chunking.py` and `app/multimodal_rag.py` take precomputed vectors. The in-memory graph utilities in `app/graphrag_intro.py` accept relationship triples. These utilities run independently of the document CLI.

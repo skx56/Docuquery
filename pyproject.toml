@@ -20,15 +20,19 @@ dependencies = [
     "pypdf>=6",
     "numpy>=2",
     "networkx>=3.4",
-    "cachetools>=6",
     "langchain-community>=0.4,<0.5",
     "langchain-classic>=1,<2",
     "langchain-experimental>=0.4,<0.5",
     "langchain-ollama>=1,<2",
+    "redis>=5.2,<8",
 ]
 
 [project.optional-dependencies]
 postgres = ["langchain-postgres>=0.0.16,<0.1", "psycopg[binary]>=3.2", "greenlet>=3"]
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff>=0.14"]
+dev = [
+    "fakeredis>=2.30,<3",
+    "pytest>=9",
+    "ruff>=0.14",
+]

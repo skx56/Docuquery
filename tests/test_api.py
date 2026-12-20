@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
 import pytest
+from fakeredis import FakeRedis
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
@@ -15,6 +16,10 @@ def client(monkeypatch):
         return model
 
     monkeypatch.setattr(main, "chat_model", fake)
+    monkeypatch.setattr(
+        main, "redis_client", lambda url: FakeRedis(decode_responses=True)
+    )
+    monkeypatch.setattr(main.config, "cache_ttl_seconds", 300)
     main.limiter.reset()
     with TestClient(main.app) as client:
         yield client
@@ -93,3 +98,29 @@ def test_workspace(client, monkeypatch):
         ).status_code
         == 400
     )
+
+
+def test_redis_outage_bypasses_cache(client, monkeypatch):
+    from redis.exceptions import ConnectionError
+
+    def offline(*args, **kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(main.app.state.cache.client, "execute_command", offline)
+    for _ in range(2):
+        response = client.post("/chat", json={"message": "hello"})
+        assert response.status_code == 200
+        assert response.json()["cached"] is False
+    assert main.app.state.agent.primary_llm.invoke.call_count == 2
+    assert client.get("/cache/stats").json()["status"] == "unavailable"
+
+
+def test_redis_only_sees_masked_response(client):
+    client.post(
+        "/chat", json={"message": "Contact b@example.com", "thread_id": "secretthread"}
+    )
+    redis = main.app.state.cache.client
+    (key,) = redis.scan_iter(match="*:reply:*")
+    assert "secretthread" not in key and "Contact" not in key
+    assert "example.com" not in redis.get(key)
+    assert "[EMAIL]" in redis.get(key)
