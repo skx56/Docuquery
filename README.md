@@ -6,6 +6,11 @@ Upload PDF, Markdown, or text files and ask questions about them. Answers includ
 
 The hosted site runs in the browser. Your files stay in that browser session.
 
+## Design
+
+- [High-level design](HLD.md)
+- [Low-level design](LLD.md)
+
 ## Architecture
 
 Docuquery has two runtimes. The live site answers in the browser. The local app answers through FastAPI, Chroma, BM25, and Ollama.
