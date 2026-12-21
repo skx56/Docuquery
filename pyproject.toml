@@ -1,7 +1,8 @@
 [project]
 name = "docuquery"
 version = "1.0.0"
-description = "Hybrid document retrieval and grounded answers with LangGraph"
+description = "Docuquery document question-answering app"
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "fastapi>=0.129",
@@ -9,44 +10,25 @@ dependencies = [
     "slowapi>=0.1.9",
     "pydantic-settings>=2.13",
     "python-dotenv>=1.2",
-    "httpx>=0.28",
+    "python-multipart>=0.0.20",
     "langgraph>=1.0,<2",
     "langsmith>=0.7",
     "langchain-core>=1.2,<2",
-    "langchain-text-splitters>=1,<2",
-    "langchain-chroma>=1.1,<2",
-    "chromadb>=1.5,<2",
-    "rank-bm25>=0.2.2",
-    "pypdf>=6",
-    "numpy>=2",
-    "networkx>=3.4",
-    "langchain-community>=0.4,<0.5",
-    "langchain-classic>=1,<2",
-    "langchain-experimental>=0.4,<0.5",
+    "langchain-openai>=1.1,<2",
     "langchain-ollama>=1,<2",
-    "redis>=5.2,<8",
-    "huggingface-hub>=2.8.0",
-    "tokenizers>=1.0.0",
-    "onnxruntime>=1.32.0",
-]
-
-[project.optional-dependencies]
-postgres = ["langchain-postgres>=0.0.16,<0.1", "psycopg[binary]>=3.2", "greenlet>=3"]
-examples = [
-    "beautifulsoup4>=4.15.0",
-    "psycopg2-binary>=2.9.13",
-    "tiktoken>=0.14.0",
+    "langchain-chroma>=1.0",
+    "langchain-text-splitters>=1.0",
+    "chromadb>=1.0",
+    "pypdf>=5.0",
+    "rank-bm25>=0.2",
+    "tokenizers>=0.21,<0.22",
 ]
 
 [dependency-groups]
 dev = [
-    "fakeredis>=2.30,<3",
+    "httpx>=0.28",
     "pytest>=9",
-    "ruff>=0.14",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-[tool.ruff]
-extend-exclude = ["examples_local", "Production-RAG"]

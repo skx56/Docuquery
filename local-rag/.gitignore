@@ -1,9 +1,0 @@
-.venv/
-__pycache__/
-.pytest_cache/
-.env
-*.pyc
-.DS_Store
-chroma_db/
-vector-databases-course/data/
-*.egg-info/

@@ -1,7 +1,0 @@
-*
-!app/
-!app/*.py
-!pyproject.toml
-!uv.lock
-!docs/
-!docs/**
