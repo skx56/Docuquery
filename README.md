@@ -4,6 +4,10 @@
 
 Ask questions about PDF, Markdown and text documents. Open a citation to read the passage and page behind an answer.
 
+## [Production RAG workspace](Production-RAG/)
+
+Open the [setup guide and file map](Production-RAG/README.md) for the standalone Python projects adapted from Paulo Dichone’s repositories. These examples use their original model providers. The live workspace runs separately.
+
 ### Try it in a minute
 
 1. Upload a text-based PDF, Markdown or TXT file. Click its name to preview the extracted text or remove the file.

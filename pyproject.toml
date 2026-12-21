@@ -46,4 +46,4 @@ dev = [
 testpaths = ["tests"]
 
 [tool.ruff]
-extend-exclude = ["examples_local"]
+extend-exclude = ["examples_local", "Production-RAG"]

@@ -12,3 +12,7 @@ documents/*
 !documents/handbook.md
 
 /examples_local/
+
+!/Production-RAG/chroma-db/
+/*.mp4
+/Production-RAG/*/.env.example
