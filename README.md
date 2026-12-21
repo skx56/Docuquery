@@ -97,10 +97,10 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     subgraph cli["CLI · --agentic"]
-      A["Question"] --> B["Retrieve and grade passages"]
-      B -->|Evidence accepted| C["Generate answer"]
-      B -->|No evidence and retry available| D["Rewrite query"]
-      D --> B
+      A["Question"] --> R["Retrieve passages"] --> B["Grade each passage and average scores"]
+      B -->|Mean ≥ 0.5 or final attempt with evidence| C["Generate answer"]
+      B -->|Low mean and retry available| D["Rewrite query"]
+      D --> R
       B -->|Retries exhausted without evidence| E["Abstain"]
     end
     subgraph chat["POST /chat · no document access"]
@@ -143,7 +143,7 @@ The first query should retrieve the troubleshooting section of `handbook.md`. Ch
 1. Read each text file or PDF page and split it into chunks of up to 500 characters with up to 50 characters of overlap. Scanned PDFs need text extraction first.
 2. Embed the chunks with MiniLM through local Ollama and index them in an in-memory Chroma collection. Build a BM25 keyword index over the same passages.
 3. Combine both rankings with reciprocal rank fusion. Select up to three passages and pack complete excerpts into a 6,000-byte budget.
-4. Pass the question and labeled excerpts to the model. With `--agentic`, LangGraph checks whether the evidence suffices, tries a rewritten query once if needed, then answers or abstains.
+4. Pass the question and labeled excerpts to the model. With `--agentic`, LangGraph checks whether the evidence suffices, tries up to two rewritten queries if needed, then answers or abstains.
 
 | Option | Use it when |
 | --- | --- |
@@ -200,3 +200,17 @@ uv run ruff check app tests
 The default suite uses a Redis test double. To check cross-client reads and expiry against an isolated Redis server, start the Redis service and run `TEST_REDIS_URL=redis://127.0.0.1:6379/1 uv run pytest tests/test_cache.py`.
 
 Tests use local embeddings, real Chroma collections and simulated model replies. They require no API key. The standalone helpers in `app/late_chunking.py` and `app/multimodal_rag.py` take precomputed vectors. The in-memory graph utilities in `app/graphrag_intro.py` accept relationship triples. These utilities run independently of the document CLI.
+
+### Optional local examples
+
+The application runs independently of the four source checkouts. To prepare the standalone scripts locally, provide full Git clones in order (core, vector search, API, advanced). The preparation tool reads the pinned revisions listed in `tools/prepare_examples.py`, switches model calls to Ollama, and leaves the original checkouts untouched.
+
+```sh
+uv sync --extra examples --extra postgres
+.venv/bin/python tools/prepare_examples.py /path/to/core /path/to/vectors /path/to/api /path/to/advanced
+.venv/bin/python -m tools.ask_local ./documents "How long is the warranty?"
+(cd examples_local/core && ../../.venv/bin/python rag_pipeline.py)
+(cd examples_local/api && ../../.venv/bin/python -m uvicorn app.main:app --port 8001)
+```
+
+The local runner passes your documents to the prepared LangGraph workflow. It prints excerpts and model decisions to the terminal. Use trusted files. The separate example API uses its original in-process cache. Docuquery's main API uses Redis. Remote tracing stays off by default. The PostgreSQL examples need a pgvector database, and the pooling example expects a `documents` table.

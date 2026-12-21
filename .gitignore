@@ -10,3 +10,5 @@ chroma*/
 *.log
 documents/*
 !documents/handbook.md
+
+/examples_local/

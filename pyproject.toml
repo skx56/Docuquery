@@ -29,6 +29,11 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["langchain-postgres>=0.0.16,<0.1", "psycopg[binary]>=3.2", "greenlet>=3"]
+examples = [
+    "beautifulsoup4>=4.15.0",
+    "psycopg2-binary>=2.9.13",
+    "tiktoken>=0.14.0",
+]
 
 [dependency-groups]
 dev = [
@@ -36,3 +41,9 @@ dev = [
     "pytest>=9",
     "ruff>=0.14",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = ["examples_local"]

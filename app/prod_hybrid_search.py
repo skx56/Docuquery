@@ -21,7 +21,7 @@ def hybrid_retrieve(query, retrievers, weights, k=3, rrf_k=60):
             candidates = [
                 d for d in candidates if words.intersection(terms(d.page_content))
             ]
-        for rank, doc in enumerate(candidates, 1):
+        for rank, doc in enumerate(candidates):
             key = doc.metadata["key"]
             scores[key] = scores.get(key, 0) + weight / (rrf_k + rank)
             documents[key] = doc

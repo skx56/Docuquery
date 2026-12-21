@@ -184,3 +184,35 @@ def test_comparison(pages):
     results = list(compare_latency("return window?", pages, retriever, model))
     assert [r["method"] for r in results] == ["long_context", "rag"]
     assert all(r["answer"] == "30 days" for r in results)
+
+
+def test_low_average_retries_even_with_one_match(pages):
+    seen = []
+
+    def retrieve(query):
+        seen.append(query)
+        return [pages[0]] * 3
+
+    llm = FakeListChatModel(
+        responses=[
+            "1",
+            "0",
+            "0",
+            "first rewrite",
+            "0",
+            "0",
+            "0",
+            "second rewrite",
+            "0.8",
+            "0.9",
+            "invalid",
+            "answered",
+        ]
+    )
+    result = build_agentic_rag_graph(RunnableLambda(retrieve), llm).invoke(
+        {"query": "original"}
+    )
+    assert seen == ["original", "first rewrite", "second rewrite"]
+    assert result["relevance_score"] == pytest.approx(1.7 / 3)
+    assert len(result["documents"]) == 2
+    assert result["generation"] == "answered"

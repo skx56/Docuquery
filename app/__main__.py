@@ -21,7 +21,7 @@ def main():
         "--parent", action="store_true", help="Expand matches to parent sections"
     )
     parser.add_argument(
-        "--agentic", action="store_true", help="Grade and retry weak matches once"
+        "--agentic", action="store_true", help="Grade and retry weak matches up to twice"
     )
     parser.add_argument(
         "--postgres", action="store_true", help="Store vectors in PostgreSQL"
@@ -59,7 +59,7 @@ def main():
     )
     if args.agentic:
         graph = build_agentic_rag_graph(retriever, llm)
-        result = graph.invoke({"query": args.question, "max_retries": 1})
+        result = graph.invoke({"query": args.question, "max_retries": 2})
         answer = result["generation"]
     else:
         rag_chain = build_rag_chain(retriever, llm)
