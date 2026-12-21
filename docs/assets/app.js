@@ -1,4 +1,4 @@
-import { search, passages, overview, evidence } from "./search.js?v=3";
+import { search, passages, overview, evidence } from "./search.js?v=5";
 const $ = (id) => document.getElementById(id);
 const icons = {
   x: "M6 6l12 12M6 18L18 6",
@@ -55,6 +55,7 @@ let mode = local ? "local" : "reader",
 const modes = {
   local: "Local RAG",
   reader: "Smart answers",
+  deep: "Deep search",
   search: "Keyword search",
   ai: "Browser AI",
 };
@@ -162,13 +163,26 @@ function render() {
     $("list").append(row);
   }
   $("introText").textContent = n
-    ? "Ask a question about your selected files or ask for highlights."
-    : "Upload a PDF, TXT or Markdown file to get started.";
+    ? "Your selected files are ready. Ask a question or explore the text."
+    : "Get answers with page citations from your PDFs, notes and reports.";
   $("start").hidden = n > 0;
   $("start").textContent = sources.length
     ? "Select sources"
     : "Upload documents";
-  $("notice").hidden = mode !== "reader";
+  $("notice").hidden = !["reader", "deep", "ai"].includes(mode);
+  $("notice").textContent =
+    mode === "deep"
+      ? "Deep search · Up to 400 MB of models on first use"
+      : mode === "ai"
+        ? "Browser AI · Requires WebGPU and a large model download"
+        : "Smart answers · 105 MB on first use";
+  $("intro").classList.toggle("ready", n > 0);
+  $("choices").hidden = !n;
+  $("detailsCount").textContent =
+    n +
+    " selected · " +
+    selected().reduce((a, s) => a + s.pages.length, 0) +
+    " pages";
 }
 $("start").onclick = () =>
   sources.length ? sidebar(true) : $("files").click();
@@ -257,8 +271,8 @@ async function loadFiles(files) {
 $("mode").onclick = () => {
   const box = modal("Answer mode");
   for (const key of local
-    ? ["local", "reader", "search", "ai"]
-    : ["reader", "search", "ai"]) {
+    ? ["local", "reader", "deep", "search", "ai"]
+    : ["reader", "deep", "search", "ai"]) {
     const btn = el(
       "button",
       modes[key] + (key === mode ? " ✓" : ""),
@@ -270,13 +284,14 @@ $("mode").onclick = () => {
       $("modal").close();
     };
     const desc = {
+      deep: "Recheck up to 20 passages with BGE before extracting an answer. Downloads up to 400 MB on first use. Runs on your device.",
       reader:
         "Find answers in English using MiniLM and TinyRoBERTa on your device. About 105 MB of models on first use. No GPU required.",
       search:
         "Instant BM25 keyword search. Read the best matching excerpts directly in your browser.",
-      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU. Requires WebGPU for generation.",
+      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU.",
       local:
-        "Send selected text to the local FastAPI server for MiniLM, Chroma, BM25 and Qwen 3.",
+        "Send selected text to the local FastAPI server for Qwen3 embeddings, hybrid retrieval, BGE reranking and answer verification.",
     };
     box.append(btn, el("p", desc[key]));
   }
@@ -291,7 +306,7 @@ $("architecture").onclick = () => {
     ],
     [
       "Local document pipeline",
-      ["FastAPI", "MiniLM", "Chroma + BM25", "Rank fusion", "Qwen 3"],
+      ["FastAPI", "Qwen3 embeddings", "Chroma + BM25", "BGE", "Qwen 3"],
       "Run the same workspace locally to use the Python backend and Ollama. The temporary index is deleted after each request.",
     ],
     [
@@ -352,9 +367,9 @@ async function generate(question, refs, label) {
   return result.choices[0].message.content;
 }
 let worker, lastTurn;
-function read(docs, question, extract, body) {
+function read(docs, question, extract, body, previous) {
   return new Promise((resolve, reject) => {
-    worker ||= new Worker(new URL("./reader.js?v=3", import.meta.url), {
+    worker ||= new Worker(new URL("./reader.js?v=5", import.meta.url), {
       type: "module",
     });
     let timer;
@@ -381,7 +396,13 @@ function read(docs, question, extract, body) {
       resolve(data);
     };
     timer = setTimeout(fail, 45000);
-    worker.postMessage({ docs, question, extract });
+    worker.postMessage({
+      docs,
+      question,
+      extract,
+      previous,
+      deep: mode === "deep",
+    });
   });
 }
 $("composer").onsubmit = async (e) => {
@@ -470,8 +491,9 @@ $("composer").onsubmit = async (e) => {
           const result = await read(
             passages(pages),
             question,
-            current === "reader",
+            current !== "ai",
             body,
+            previous,
           );
           refs = result.refs;
           answer = result.answer;
@@ -481,7 +503,7 @@ $("composer").onsubmit = async (e) => {
             label.textContent = "From your document";
           }
           if (result.degraded) label.textContent = "Reader unavailable";
-          else if (!answer && current === "reader")
+          else if (!answer && current !== "ai")
             label.textContent =
               question.length > 300
                 ? "Try a shorter question"
@@ -546,3 +568,9 @@ $("question").onkeydown = (e) => {
   }
 };
 render();
+
+$("highlights").onclick = () => {
+  $("question").value = "Summarize the selected documents";
+  $("composer").requestSubmit();
+};
+$("previewFirst").onclick = () => preview(selected()[0]);

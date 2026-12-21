@@ -21,7 +21,9 @@ def main():
         "--parent", action="store_true", help="Expand matches to parent sections"
     )
     parser.add_argument(
-        "--agentic", action="store_true", help="Grade and retry weak matches up to twice"
+        "--agentic",
+        action="store_true",
+        help="Grade and retry weak matches up to twice",
     )
     parser.add_argument(
         "--postgres", action="store_true", help="Store vectors in PostgreSQL"
@@ -51,6 +53,7 @@ def main():
         llm,
         source=args.source,
         database_url=get_settings().supabase_database_url if args.postgres else None,
+        reranking=True,
         parent=args.parent,
         multi=args.multi,
         semantic=args.semantic,

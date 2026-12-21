@@ -4,7 +4,7 @@ from uuid import uuid4
 from langchain_chroma import Chroma
 
 
-def create_vectorstore(chunks, embeddings, database_url=None):
+def create_vectorstore(chunks, embeddings, database_url=None, *, namespace="default"):
     keys = [doc.metadata["key"] for doc in chunks]
     if not database_url:
         return Chroma.from_documents(
@@ -17,7 +17,9 @@ def create_vectorstore(chunks, embeddings, database_url=None):
     from langchain_postgres import PGVector
 
     corpus = sha256(
-        ("".join(keys) + "".join(d.page_content for d in chunks)).encode()
+        (
+            namespace + ":" + "".join(keys) + "".join(d.page_content for d in chunks)
+        ).encode()
     ).hexdigest()
     vectorstore = PGVector(
         embeddings=embeddings,

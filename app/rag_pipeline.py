@@ -32,7 +32,9 @@ def create_kb(
     multi=False,
     compress=False,
     cleanup=None,
+    reranking=False,
 ):
+    namespace = getattr(embeddings, "model", type(embeddings).__name__)
     embeddings = embedding_caching(embeddings)
     lookup = {(d.metadata["source"], d.metadata["page"]): d for d in pages}
     if parent:
@@ -48,13 +50,22 @@ def create_kb(
         create_contextual_chunks(chunks, lookup, llm)
         for chunk in chunks:
             chunk.page_content = chunk.metadata.pop("index_text")
-    vectorstore = create_vectorstore(chunks, embeddings, database_url)
+    vectorstore = create_vectorstore(
+        chunks, embeddings, database_url, namespace=namespace
+    )
     if cleanup is not None and not database_url:
         cleanup.callback(vectorstore.delete_collection)
     if parent:
         retriever = parent_document_retriever(vectorstore, pages, source)
     else:
-        retriever = create_hybrid_retriever(vectorstore, chunks, originals, source)
+        retriever = create_hybrid_retriever(
+            vectorstore,
+            chunks,
+            originals,
+            source,
+            k=20 if reranking else 3,
+            reranking=reranking,
+        )
     if multi:
         retriever = multi_query_retriever(retriever, llm)
     if compress:

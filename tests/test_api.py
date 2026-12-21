@@ -86,7 +86,7 @@ def test_workspace(client, monkeypatch):
         workspace,
         "chat_model",
         lambda: FakeListChatModel(
-            responses=['{"answer":"24 days","quotes":["PTO is 24 days."]}']
+            responses=['{"answer":"24 days","quotes":["PTO is 24 days."]}', "YES"]
         ),
     )
     body = {

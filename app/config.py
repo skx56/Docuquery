@@ -12,6 +12,9 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Settings(BaseSettings):
+    embedding_model: Literal["all-minilm:latest", "qwen3-embedding:0.6b"] = (
+        "qwen3-embedding:0.6b"
+    )
     primary_model: Literal["llama3.2:3b", "qwen3:8b"] = "qwen3:8b"
     fallback_model: Literal["llama3.2:3b", "qwen3:8b"] = "llama3.2:3b"
     rate_limit: str = "20/minute"
@@ -46,9 +49,9 @@ def chat_model(name=None):
     )
 
 
-def encoder():
+def encoder(name=None):
     return OllamaEmbeddings(
-        model="all-minilm:latest",
+        model=name or get_settings().embedding_model,
         base_url=OLLAMA_URL,
         client_kwargs={"trust_env": False, "timeout": 180},
     )

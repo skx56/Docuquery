@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Docuquery · Document workspace</title>
     <link rel="icon" href="assets/logo.svg" />
-    <link rel="stylesheet" href="assets/style.css?v=3" />
+    <link rel="stylesheet" href="assets/style.css?v=5" />
   </head>
   <body>
     <div id="shade" hidden></div>
@@ -28,6 +28,7 @@
         </button>
         <input type="file" id="files" accept=".md,.txt,.pdf" multiple hidden />
         <div id="list"></div>
+        <small id="detailsCount"></small>
       </div>
       <div class="sidefoot">
         <button id="architecture" data-icon="network">Architecture</button>
@@ -58,10 +59,14 @@
       <section id="stage">
         <div class="column">
           <div id="intro">
-            <img src="assets/book.svg" alt="" width="246" height="128" />
+            <img src="assets/folio.svg" alt="" width="360" height="162" />
             <h1>Ask your <em>documents</em></h1>
             <p id="introText"></p>
             <button id="start" data-icon="upload">Upload documents</button>
+          </div>
+          <div id="choices" hidden>
+            <button id="highlights" data-icon="stack">Highlights</button
+            ><button id="previewFirst" data-icon="file">Preview text</button>
           </div>
           <div id="thread" role="log" aria-live="polite"></div>
           <div id="dock">
@@ -110,6 +115,6 @@
       <div id="detail"></div>
     </dialog>
     <div id="toast" role="status" hidden></div>
-    <script type="module" src="assets/app.js?v=3"></script>
+    <script type="module" src="assets/app.js?v=5"></script>
   </body>
 </html>

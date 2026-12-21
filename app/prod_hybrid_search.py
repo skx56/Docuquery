@@ -33,6 +33,7 @@ class HybridRetriever(BaseRetriever):
     vector_retriever: BaseRetriever
     originals: dict[str, Document]
     k: int = 3
+    reranking: bool = False
     bm25_weight: float = 0.5
 
     def _get_relevant_documents(self, query, *, run_manager):
@@ -42,11 +43,17 @@ class HybridRetriever(BaseRetriever):
             [self.bm25_weight, 1 - self.bm25_weight],
             self.k,
         )
+        if self.reranking:
+            from .rerank import rerank
+
+            results = rerank(query, results)
         # Never present generated contextual prefixes as quoted evidence.
         return [self.originals[doc.metadata["key"]] for doc in results]
 
 
-def create_hybrid_retriever(vectorstore, chunks, originals, source=None, k=3):
+def create_hybrid_retriever(
+    vectorstore, chunks, originals, source=None, k=3, reranking=False
+):
     scoped = [d for d in chunks if not source or d.metadata["source"] == source]
     if not scoped:
         raise ValueError("No matching source in the document directory")
@@ -55,6 +62,7 @@ def create_hybrid_retriever(vectorstore, chunks, originals, source=None, k=3):
     if source:
         search_kwargs["filter"] = {"source": source}
     return HybridRetriever(
+        reranking=reranking,
         bm25_retriever=bm25,
         vector_retriever=vectorstore.as_retriever(search_kwargs=search_kwargs),
         originals=originals,

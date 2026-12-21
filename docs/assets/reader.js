@@ -1,6 +1,6 @@
-import { rank, evidence } from "./search.js?v=3";
+import { rank, evidence } from "./search.js?v=5";
 
-let encoder, reader;
+let encoder, reader, reranker;
 const index = new Map();
 const status = (message) => self.postMessage({ message });
 async function load(task, name) {
@@ -41,13 +41,36 @@ async function retrieve(docs, question) {
   return rank(docs, question, scores);
 }
 
-self.onmessage = async ({ data: { docs, question, extract } }) => {
+self.onmessage = async ({
+  data: { docs, question, extract, deep, previous },
+}) => {
   try {
-    const ranked = await retrieve(docs, question);
+    const ranked = await retrieve(
+      docs,
+      previous ? previous + " " + question : question,
+    );
 
-    const candidates = ranked
-      .filter((r) => r.lexical || r.cosine >= 0.18)
-      .slice(0, 3);
+    let candidates = ranked
+      .filter((r) => deep || r.lexical || r.cosine >= 0.18)
+      .slice(0, deep ? 20 : 3);
+    if (deep && candidates.length > 1) {
+      status("Loading BGE reranker…");
+      reranker ||= await load(
+        "text-classification",
+        "Xenova/bge-reranker-base",
+      );
+      for (const [i, c] of candidates.entries()) {
+        status("Checking passage " + (i + 1) + " of " + candidates.length);
+        const inputs = reranker.tokenizer(
+          previous ? previous + " " + question : question,
+          { text_pair: c.doc.text, truncation: true, max_length: 512 },
+        );
+        const output = await reranker.model(inputs);
+        c.score = 1 / (1 + Math.exp(-output.logits.data[0]));
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      candidates = candidates.slice(0, 5);
+    }
     const refs = candidates.map((r) => r.doc);
     if (!extract || !refs.length || question.length > 300)
       return self.postMessage({ refs });
@@ -60,7 +83,18 @@ self.onmessage = async ({ data: { docs, question, extract } }) => {
       status("Checking the passages…");
       const results = [];
       for (const { doc, score } of candidates) {
-        const result = await extractSpan(question, doc.text);
+        let result = await extractSpan(question, doc.text);
+        // Retry the top two passages in smaller windows when surrounding
+        // sentences obscure a short answer. Keep the original source citation.
+        if (!result && deep && refs.indexOf(doc) < 2) {
+          const sentences = doc.text.split(/(?<=[.!?])\s+/);
+          for (let i = 1; sentences.length > 2 && i < Math.min(sentences.length, 7); i++) {
+            const window = sentences.slice(i - 1, i + 1).join(" ");
+            const span = await extractSpan(question, window);
+            if (span && doc.text.includes(span.answer) &&
+                span.margin > (result?.margin ?? 2)) result = span;
+          }
+        }
         if (
           result &&
           (await supportsRelation(question, doc.text, result.answer))

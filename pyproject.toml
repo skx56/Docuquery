@@ -25,6 +25,9 @@ dependencies = [
     "langchain-experimental>=0.4,<0.5",
     "langchain-ollama>=1,<2",
     "redis>=5.2,<8",
+    "huggingface-hub>=2.8.0",
+    "tokenizers>=1.0.0",
+    "onnxruntime>=1.32.0",
 ]
 
 [project.optional-dependencies]

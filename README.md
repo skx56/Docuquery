@@ -19,7 +19,8 @@ Open the [setup guide and file map](Production-RAG/README.md) for the standalone
 | Smart answers | GitHub Pages or localhost | MiniLM cosine similarity and normalized BM25 rank passages. TinyRoBERTa trained on SQuAD 2 extracts a short answer from up to three candidates. Check the citation, as models can make mistakes. |
 | Keyword search | GitHub Pages or localhost | Instant BM25 excerpts without model downloads. |
 | Browser AI | Compatible WebGPU browsers | Optional Qwen 2.5 0.5B generation over retrieved passages. Downloads several hundred MB on first use. Choose Keyword search for excerpts if unavailable. |
-| Local RAG | FastAPI on your machine | MiniLM embeddings, Chroma, BM25, reciprocal rank fusion and Qwen 3 through Ollama. |
+| Deep search | GitHub Pages or localhost | MiniLM and BM25 retrieve up to 20 candidates. BGE reranks multiple candidates before TinyRoBERTa checks up to five. Allow up to 400 MB for initial downloads. |
+| Local RAG | FastAPI on your machine | Qwen3 embeddings, Chroma, BM25, reciprocal rank fusion, BGE reranking and Qwen 3 through Ollama. |
 
 The hosted site sends no document text to a server. It loads PDF.js, Transformers.js and optional WebLLM from a CDN. Smart answers downloads about 105 MB of model weights on first use and reuses passage embeddings in a browser worker. If the models cannot load, the UI labels the fallback. Generic overview requests show selected excerpts. Smart answers accepts questions up to 300 characters. Use Keyword search for raw excerpts. Reload to clear the workspace. Local RAG sends selected text to the local FastAPI process. Local RAG includes the preceding question for likely follow-ups with the same sources. It checks that supporting quotes occur in retrieved text. This cannot guarantee the model interpreted them correctly. The UI accepts up to 10 MB per file and 200 selected pages totaling up to 500,000 characters in browser modes or 100,000 in Local RAG. Image-only scans require OCR before upload.
 
@@ -34,6 +35,7 @@ flowchart TB
     UI --> Parse["PDF.js / text reader"]
     Parse --> Select["Selected pages + question"]
     Select -->|Smart answers| Search["MiniLM + BM25"]
+    Search -->|Deep search| BGE["BGE reranker"] --> Reader
     Search --> Reader["TinyRoBERTa"]
     Select -->|Keyword search| Keywords["BM25"]
     Keywords --> Result
@@ -42,7 +44,7 @@ flowchart TB
     GPU --> Result
     Select -->|Local server only| API["FastAPI · POST /api/ask"]
     API --> RAG["LangChain · hybrid retrieval"]
-    RAG --> LLM["Ollama · Qwen 3"]
+    RAG --> Ranker["BGE reranker"] --> LLM["Ollama · Qwen 3"]
     LLM --> Result
     classDef rust fill:#fce7da,stroke:#ae502f,color:#552b19
     classDef teal fill:#e1f0e8,stroke:#50826d,color:#1f4937
@@ -55,13 +57,13 @@ flowchart TB
 ```mermaid
 flowchart LR
     Docs["Pages"] --> Split["Recursive chunks<br/>500 chars · 50 overlap"]
-    Split --> Embed["MiniLM"] --> DB[("Chroma")]
+    Split --> Embed["Qwen3 embeddings"] --> DB[("Chroma")]
     Split --> BM["BM25 index"]
     Q["Question"] --> V["Query embedding"] --> DB
     Q --> BM
     DB --> R["Reciprocal rank fusion"]
     BM --> R
-    R --> C["Top 3 excerpts<br/>Source + page"]
+    R --> B["BGE · up to 20 candidates"] --> C["Top 5 excerpts<br/>Source + page"]
     C --> P["Prompt"]
     Q --> P
     P --> A["Qwen 3 answer"]
@@ -82,12 +84,16 @@ sequenceDiagram
     UI->>API: POST /api/ask with page text
     API->>API: Validate size, rate and question
     API->>Model: Embed chunks and query
-    Model-->>API: MiniLM vectors
+    Model-->>API: Qwen3 vectors
     API->>Index: Rank dense and lexical matches
     Index-->>API: Source passages
+    API->>API: Rerank passages with BGE
     alt Evidence fits the prompt
         API->>Model: Question and labeled excerpts
-        Model-->>API: Generated answer
+        Model-->>API: Generated answer and quotes
+        API->>API: Match quotes to source text
+        API->>Model: Check support for the answer
+        Model-->>API: Accept or abstain
     else No usable excerpts
         API->>API: Return insufficient evidence
     end
@@ -123,10 +129,13 @@ flowchart TB
 Install [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com/). Open Ollama or start `ollama serve`. From the repository root, download the models once and install the dependencies.
 
 ```sh
-ollama pull all-minilm:latest
+ollama pull qwen3-embedding:0.6b
 ollama pull qwen3:8b
 uv sync --locked
+uv run python -m app.rerank
 ```
+
+The reranker downloads public quantized BGE weights on first use. For a lighter embedding model, run `ollama pull all-minilm:latest` and set `EMBEDDING_MODEL=all-minilm:latest`. With both embedding models installed, run `uv run python -m tools.benchmark` to compare retrieval on 20 synthetic questions. This measures passage ranking only.
 
 The optional chat fallback uses `ollama pull llama3.2:3b`. No API key or account is required. The default configuration works without an environment file. To customize the chat service, copy `.env.example` to `.env` and edit the values.
 
@@ -145,8 +154,8 @@ The first query should retrieve the troubleshooting section of `handbook.md`. Ch
 ## How a local query runs
 
 1. Read each text file or PDF page and split it into chunks of up to 500 characters with up to 50 characters of overlap. Scanned PDFs need text extraction first.
-2. Embed the chunks with MiniLM through local Ollama and index them in an in-memory Chroma collection. Build a BM25 keyword index over the same passages.
-3. Combine both rankings with reciprocal rank fusion. Select up to three passages and pack complete excerpts into a 6,000-byte budget.
+2. Embed the chunks with the configured embedding model through local Ollama and index them in an in-memory Chroma collection. Build a BM25 keyword index over the same passages.
+3. Combine both rankings with reciprocal rank fusion. Rerank up to 20 candidates with BGE and keep up to five. The CLI packs excerpts into a 6,000-byte budget. The web workspace checks exact quotes and asks the model to verify the answer before displaying it.
 4. Pass the question and labeled excerpts to the model. With `--agentic`, LangGraph checks whether the evidence suffices, tries up to two rewritten queries if needed, then answers or abstains.
 
 | Option | Use it when |
