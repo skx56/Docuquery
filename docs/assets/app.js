@@ -1,4 +1,4 @@
-import { search, passages, overview, evidence } from "./search.js?v=2";
+import { search, passages, overview, evidence } from "./search.js?v=3";
 const $ = (id) => document.getElementById(id);
 const icons = {
   x: "M6 6l12 12M6 18L18 6",
@@ -105,6 +105,7 @@ function preview(s) {
       return toast("Wait for the current answer before removing a file.");
     worker?.terminate();
     worker = undefined;
+    lastTurn = undefined;
     sources.splice(sources.indexOf(s), 1);
     $("modal").close();
     render();
@@ -273,7 +274,7 @@ $("mode").onclick = () => {
         "Find answers in English using MiniLM and TinyRoBERTa on your device. About 105 MB of models on first use. No GPU required.",
       search:
         "Instant BM25 keyword search. Read the best matching excerpts directly in your browser.",
-      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU. Uses excerpts if unavailable.",
+      ai: "Generate answers from retrieved passages with Qwen 2.5 0.5B. The first question downloads several hundred MB of model files. Requires WebGPU. Requires WebGPU for generation.",
       local:
         "Send selected text to the local FastAPI server for MiniLM, Chroma, BM25 and Qwen 3.",
     };
@@ -350,10 +351,10 @@ async function generate(question, refs, label) {
   });
   return result.choices[0].message.content;
 }
-let worker;
+let worker, lastTurn;
 function read(docs, question, extract, body) {
   return new Promise((resolve, reject) => {
-    worker ||= new Worker(new URL("./reader.js?v=2", import.meta.url), {
+    worker ||= new Worker(new URL("./reader.js?v=3", import.meta.url), {
       type: "module",
     });
     let timer;
@@ -387,6 +388,7 @@ $("composer").onsubmit = async (e) => {
   e.preventDefault();
   const question = $("question").value.trim();
   if (busy) return;
+  if ($("drop").disabled) return toast("Wait for the upload to finish.");
   if (!question) {
     $("question").focus();
     return toast("Type a question to get started.");
@@ -412,6 +414,18 @@ $("composer").onsubmit = async (e) => {
     );
   busy = true;
   const current = mode;
+  const scope = selected();
+  const followUp =
+    /\b(it|its|they|them|their|he|she|his|her|that|those|these)\b|^(and |what about |how about )/i.test(
+      question,
+    );
+  const previous =
+    followUp &&
+    lastTurn?.scope.length === scope.length &&
+    scope.every((file, i) => lastTurn.scope[i] === file)
+      ? lastTurn.question
+      : "";
+  lastTurn = { scope, question };
   $("stage").classList.add("chat");
   $("question").value = "";
   $("question").rows = 1;
@@ -431,10 +445,11 @@ $("composer").onsubmit = async (e) => {
   try {
     let refs, answer;
     if (current === "local") {
+      body.textContent = "Reading your files and checking supporting quotes…";
       const response = await fetch("./api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, pages }),
+        body: JSON.stringify({ question, pages, previous }),
       });
       if (!response.ok)
         throw Error(
@@ -465,33 +480,35 @@ $("composer").onsubmit = async (e) => {
             body.replaceChildren(before, el("mark", span), after);
             label.textContent = "From your document";
           }
-          if (result.degraded)
-            label.textContent = "Reader unavailable · related excerpts";
+          if (result.degraded) label.textContent = "Reader unavailable";
           else if (!answer && current === "reader")
             label.textContent =
               question.length > 300
-                ? "Long question · excerpts only"
-                : "Related excerpts";
+                ? "Try a shorter question"
+                : "No verified answer";
         } catch {
           refs = search(pages, question);
-          label.textContent = "Model unavailable · keyword search";
+          label.textContent = "Model unavailable";
         }
       }
       if (current === "ai" && refs.length) {
         try {
           answer = await generate(question, refs, body);
         } catch {
-          label.textContent = "Browser search · AI unavailable";
-          toast(
-            "Could not load WebGPU generation. Showing matching excerpts instead.",
-          );
+          label.textContent = "AI unavailable";
+          toast("Could not load WebGPU generation. Try Smart answers.");
         }
+      }
+      if (!answer && !summary && current !== "search") {
+        refs = [];
+        answer = label.textContent.includes("unavailable")
+          ? "The model didn’t load. Check your connection or choose Keyword search."
+          : question.length > 300
+            ? "Please shorten your question to 300 characters for Smart answers."
+            : "I couldn’t verify an answer in the selected files.";
       }
       if (!answer && refs.length) {
         answer = refs.map((r, i) => "[" + (i + 1) + "] " + r.text).join("\n\n");
-        if (!summary && current === "reader" && question.length <= 300)
-          answer =
-            "I couldn’t verify a direct answer. Closest passages\n\n" + answer;
       }
       answer ||=
         "I couldn’t find evidence for this in the selected files. Check the text in the file preview or try another question.";
@@ -515,6 +532,7 @@ $("composer").onsubmit = async (e) => {
   }
 };
 $("clear").onclick = () => {
+  lastTurn = undefined;
   $("thread").replaceChildren();
   $("stage").classList.remove("chat");
   $("question").value = "";

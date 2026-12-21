@@ -83,7 +83,11 @@ def test_workspace(client, monkeypatch):
         workspace, "encoder", lambda: DeterministicFakeEmbedding(size=16)
     )
     monkeypatch.setattr(
-        workspace, "chat_model", lambda: FakeListChatModel(responses=["24 days"])
+        workspace,
+        "chat_model",
+        lambda: FakeListChatModel(
+            responses=['{"answer":"24 days","quotes":["PTO is 24 days."]}']
+        ),
     )
     body = {
         "question": "How much PTO?",
@@ -124,3 +128,22 @@ def test_redis_only_sees_masked_response(client):
     assert "secretthread" not in key and "Contact" not in key
     assert "example.com" not in redis.get(key)
     assert "[EMAIL]" in redis.get(key)
+
+
+def test_document_evidence_rejects_unverified_quotes():
+    from langchain_core.documents import Document
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from app.rag_pipeline import FALLBACK
+    from app.workspace import Question, verified_answer
+
+    page = {"source": "report.txt", "page": 1, "text": "Sam runs the team."}
+    request = Question(question="Who started the team?", pages=[page])
+    docs = [Document(page_content=page["text"], metadata=page)]
+    for response in [
+        '{"quotes":["Sam started the team."],"answer":"Sam"}',
+        '{"quotes":[],"answer":"Sam"}',
+        "Sam",
+    ]:
+        result = verified_answer(FakeListChatModel(responses=[response]), request, docs)
+        assert result == {"answer": FALLBACK, "sources": []}

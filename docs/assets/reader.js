@@ -1,4 +1,4 @@
-import { rank } from "./search.js?v=2";
+import { rank, evidence } from "./search.js?v=3";
 
 let encoder, reader;
 const index = new Map();
@@ -61,7 +61,10 @@ self.onmessage = async ({ data: { docs, question, extract } }) => {
       const results = [];
       for (const { doc, score } of candidates) {
         const result = await extractSpan(question, doc.text);
-        if (result)
+        if (
+          result &&
+          (await supportsRelation(question, doc.text, result.answer))
+        )
           results.push({
             doc,
             answer: result.answer,
@@ -110,4 +113,33 @@ async function extractSpan(question, text) {
   const answer = reader.tokenizer.decode(ids.slice(left, right + 1)).trim();
 
   if (margin > 2 && answer && text.includes(answer)) return { answer, margin };
+}
+
+// A shared name can dominate similarity even when the relationship differs.
+async function supportsRelation(question, text, answer) {
+  const [before, , after] = evidence(text, answer);
+  if (!/^who\b/i.test(question)) return true;
+  const names = question
+    .match(/\b[A-Z][\w-]*\b/g)
+    ?.filter(
+      (w) =>
+        !/^(Who|When|Where|What|Why|How|Which|Is|Did|Does|Was|Can|Do|The)$/.test(
+          w,
+        ) && text.includes(w),
+    );
+  if (!names?.length) return true;
+  const strip = (s) =>
+    names
+      .reduce((v, n) => v.replaceAll(n, " "), s)
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const relation = strip(question)
+    .replace(/^(who|when|where|what|how|which)\b/i, "")
+    .trim();
+  const claim = strip(before + " " + after);
+  if (!relation || !claim) return true;
+  const [a, b] = await embed([relation, claim]);
+  const score = a.reduce((sum, x, i) => sum + x * b[i], 0);
+
+  return score >= 0.35;
 }
